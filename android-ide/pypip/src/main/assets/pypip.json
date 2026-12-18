@@ -1,0 +1,10 @@
+{
+  "protocol": 1,
+  "python": "315",
+  "indexes": [
+    {"type": "pypi_json", "url": "https://pypi.org/pypi/{name}/json"},
+    {"type": "html_listing", "url": "https://chaquo.com/pypi-13.1/{name}/"},
+    {"type": "html_listing", "url": "https://chaquo.com/pypi-upstream/{name}/"},
+    {"type": "html_listing", "url": "https://ririv.github.io/py-extra-wheels/{name}/"}
+  ]
+}

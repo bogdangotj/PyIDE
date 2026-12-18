@@ -1,0 +1,4094 @@
+package ru.pyide;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.database.Cursor;
+import android.graphics.Color;
+import android.graphics.Insets;
+import android.graphics.Paint;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.OpenableColumns;
+import android.text.Editable;
+import android.text.Layout;
+import android.text.Selection;
+import android.text.Spannable;
+import android.text.TextWatcher;
+import android.text.style.BackgroundColorSpan;
+import android.text.style.ForegroundColorSpan;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowInsets;
+import android.view.WindowInsetsController;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.ProgressBar;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageButton;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.RadioButton;
+import android.widget.RadioGroup;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.chaquo.python.Python;
+
+import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.io.OutputStreamWriter;
+import java.io.Writer;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+
+public class MainActivity extends Activity implements PythonBridge.Listener, PythonBridge.PypipHost {
+
+    private static final String KEYWORDS =
+            "False|None|True|and|as|assert|async|await|break|class|continue|def|del|"
+            + "elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|"
+            + "not|or|pass|raise|return|try|while|with|yield|match|case";
+
+    private static final String BUILTINS =
+            "print|len|range|input|str|int|float|bool|list|dict|set|tuple|open|"
+            + "enumerate|zip|map|filter|sum|min|max|abs|round|sorted|reversed|"
+            + "isinstance|issubclass|type|super|self|object|callable|iter|next|"
+            + "hasattr|getattr|setattr|delattr|format|repr|chr|ord|hex|oct|bin|"
+            + "divmod|pow|all|any|bytes|bytearray|frozenset|complex|property|id|"
+            + "hash|slice|vars|dir|globals|locals|eval|exec|compile|staticmethod|"
+            + "classmethod|Exception|BaseException|ValueError|TypeError|KeyError|"
+            + "IndexError|AttributeError|RuntimeError|StopIteration|ZeroDivisionError|"
+            + "FileNotFoundError|OSError|ImportError|NameError|NotImplementedError";
+
+    private static final Pattern TOKEN = Pattern.compile(
+            "#[^\\n]*"
+            + "|\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'"
+            + "|\\b(?:" + KEYWORDS + ")\\b"
+            + "|\\b(?:" + BUILTINS + ")\\b"
+            + "|\\b\\d+(?:\\.\\d+)?\\b");
+
+    private static final Pattern WORD_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_]*");
+
+    private static final int MAX_HIGHLIGHT_CHARS = 30000;
+    private static final int MAX_WORD_SCAN_CHARS = 60000;
+
+    private static final String[] KEYWORD_WORDS = KEYWORDS.split("\\|");
+    private static final String[] BUILTIN_WORDS = BUILTINS.split("\\|");
+    private static final HashSet<String> KEYWORD_SET =
+            new HashSet<>(Arrays.asList(KEYWORD_WORDS));
+    private static final HashSet<String> BUILTIN_SET =
+            new HashSet<>(Arrays.asList(BUILTIN_WORDS));
+
+    private static final int REQ_OPEN = 1001;
+    private static final int REQ_SAVE = 1002;
+    private static final int REQ_STORAGE = 1003;
+    private static final int REQ_FONT = 1004;
+    private static final int REQ_PYVER = 1005;
+    private static final int REQ_NOTIF = 1006;
+
+    private static final String[] MENU_ITEM_KEYS = {"newFile", "save", "saveAs",
+            "findReplace", "formatCode", "compilePyc", "copyOutput", "clearOutput",
+            "backToOutput", "help", "settings", "info"};
+    private static final int[] MENU_ITEM_ICONS = {R.drawable.ic_new, R.drawable.ic_save,
+            R.drawable.ic_save_as, R.drawable.ic_search, R.drawable.ic_format,
+            R.drawable.ic_binary, R.drawable.ic_copy, R.drawable.ic_clear,
+            R.drawable.ic_terminal, R.drawable.ic_help, R.drawable.ic_settings,
+            R.drawable.ic_info};
+
+    private static final int MODE_CODE = 0;
+    private static final int MODE_TERMINAL = 1;
+    private static final int MODE_PYTHON = 2;
+
+    private FrameLayout root;
+    private View scrim;
+    private LinearLayout content;
+    private LinearLayout appBar;
+    private LinearLayout body;
+    private FrameLayout codeWrap;
+    private LinearLayout drawer;
+    private LinearLayout drawerHeader;
+    private LinearLayout inputBar;
+    private LinearLayout quickBar;
+    private ImageButton menuButton;
+    private ImageButton openButton;
+    private ImageButton moreButton;
+    private TextView fab;
+    private TextView title;
+    private TextView outputLabel;
+    private TextView output;
+    private FrameLayout outputWrap;
+    private HorizontalScrollView tabScroll;
+    private LinearLayout tabStrip;
+    private TextView drawerFile;
+    private TextView drawerLine;
+    private TextView drawerOffset;
+    private TextView drawerInterpreter;
+    private TextView drawerTerminal;
+    private TextView drawerPip;
+    private TextView drawerNew;
+    private TextView drawerOpen;
+    private TextView drawerSave;
+    private TextView drawerSettings;
+    private TextView drawerInfo;
+    private TextView sectionRun;
+    private ScrollView outputScroll;
+    private CodeEditText code;
+    private EditText inputField;
+    private Button sendButton;
+    private FastScroller fastScroller;
+
+    private final int[] quickIds = {R.id.quickTab, R.id.quickColon, R.id.quickSemi,
+            R.id.quickQuote, R.id.quickHash, R.id.quickOpenParen,
+            R.id.quickCloseParen, R.id.quickDQuote};
+    private final String[] quickKeys = {"    ", ":", ";", "'", "#", "(", ")", "\""};
+
+    private static final class EditorTab {
+        File file;
+        Uri uri;
+        String name;
+        boolean isPyc;
+        byte[] pycBytes;
+        String text;
+        int selection;
+    }
+
+    private final List<EditorTab> tabs = new ArrayList<>();
+    private EditorTab activeTab;
+
+    private SharedPreferences prefs;
+    private Theme theme;
+    private int mode = MODE_CODE;
+    private boolean showOutput = false;
+    private boolean isDrawerOpen = false;
+    private int drawerWidth = 300;
+
+    private File scriptsDir;
+    private File pylibDir;
+    private File currentFile;
+    private Uri currentUri;
+    private String currentName;
+    private boolean isPyc = false;
+    private byte[] pycBytes;
+
+    private PythonBridge bridge;
+    private boolean running = false;
+    private boolean highlighting = false;
+    private boolean terminalStarted = false;
+    private boolean replStarted = false;
+
+    private TextView lintStatus;
+    private final Handler lintHandler = new Handler(Looper.getMainLooper());
+    private final Runnable lintTask = this::runLintNow;
+    private int lintGeneration = 0;
+    private String lintResult = "";
+
+    private LinearLayout helpOverlay;
+    private LinearLayout helpBody;
+    private LinearLayout helpTabsRow;
+    private HorizontalScrollView helpTabsScroll;
+    private ScrollView helpScroll;
+    private String helpTab = "basics";
+
+    private final Handler highlightHandler = new Handler(Looper.getMainLooper());
+    private final Runnable highlightTask = this::applyHighlight;
+    private final Runnable autocompleteTask = this::maybeAutocomplete;
+    private PopupWindow completionPopup;
+    private boolean completing = false;
+    private boolean adjustingText = false;
+    private boolean programmaticEdit = false;
+    private int changeStart;
+    private int changeBefore;
+    private int changeCount;
+    private char deletedChar;
+
+    private LinearLayout settingsOverlay;
+    private LinearLayout settingsHeader;
+    private TextView settingsTitleView;
+    private EditText settingsSearch;
+    private LinearLayout settingsTabsRow;
+    private HorizontalScrollView settingsTabsScroll;
+    private LinearLayout settingsBody;
+    private ScrollView settingsScroll;
+    private ImageButton settingsBackView;
+    private String settingsTab = "general";
+    private String settingsQuery = "";
+    private int insetTop = 0;
+    private int insetBottom = 0;
+
+    private static final class SettingSpec {
+        final String sectionKey;
+        final String sectionTitle;
+        final String title;
+        final String keywords;
+        final View view;
+
+        SettingSpec(String sectionKey, String sectionTitle, String title,
+                    String keywords, View view) {
+            this.sectionKey = sectionKey;
+            this.sectionTitle = sectionTitle;
+            this.title = title;
+            this.keywords = keywords;
+            this.view = view;
+        }
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        L.init(this);
+        prefs = getSharedPreferences(L.PREFS, MODE_PRIVATE);
+        theme = Theme.byKey(prefs.getString(L.KEY_THEME, "dark"));
+        drawerWidth = px(300);
+
+        setContentView(R.layout.activity_main);
+
+
+        scriptsDir = new File(getFilesDir(), "scripts");
+        if (!scriptsDir.exists()) {
+            scriptsDir.mkdirs();
+        }
+        pylibDir = new File(getFilesDir(), "pylib");
+
+        root = findViewById(R.id.root);
+        content = findViewById(R.id.content);
+        scrim = findViewById(R.id.scrim);
+        appBar = findViewById(R.id.appBar);
+        body = findViewById(R.id.body);
+        codeWrap = findViewById(R.id.codeWrap);
+        drawer = findViewById(R.id.drawer);
+        drawerHeader = findViewById(R.id.drawerHeader);
+        inputBar = findViewById(R.id.inputBar);
+        quickBar = findViewById(R.id.quickBar);
+        menuButton = findViewById(R.id.menuButton);
+        openButton = findViewById(R.id.openButton);
+        moreButton = findViewById(R.id.moreButton);
+        fab = findViewById(R.id.fab);
+        title = findViewById(R.id.title);
+        outputLabel = findViewById(R.id.outputLabel);
+        output = findViewById(R.id.output);
+        outputWrap = findViewById(R.id.outputWrap);
+        tabScroll = findViewById(R.id.tabScroll);
+        tabStrip = findViewById(R.id.tabStrip);
+        outputScroll = findViewById(R.id.outputScroll);
+        code = findViewById(R.id.code);
+        inputField = findViewById(R.id.input);
+        sendButton = findViewById(R.id.sendButton);
+        drawerFile = findViewById(R.id.drawerFile);
+        drawerLine = findViewById(R.id.drawerLine);
+        drawerOffset = findViewById(R.id.drawerOffset);
+        drawerInterpreter = findViewById(R.id.drawerInterpreter);
+        drawerTerminal = findViewById(R.id.drawerTerminal);
+        drawerPip = findViewById(R.id.drawerPip);
+        drawerNew = findViewById(R.id.drawerNew);
+        drawerOpen = findViewById(R.id.drawerOpen);
+        drawerSave = findViewById(R.id.drawerSave);
+        drawerSettings = findViewById(R.id.drawerSettings);
+        drawerInfo = findViewById(R.id.drawerInfo);
+        sectionRun = findViewById(R.id.sectionRun);
+        fastScroller = findViewById(R.id.fastScroller);
+        lintStatus = findViewById(R.id.lintStatus);
+        lintStatus.setOnClickListener(v -> {
+            if (lintResult != null && !lintResult.isEmpty()) {
+                showLintResult(lintResult);
+            } else {
+                toast(L.get("lintStatusOk"));
+            }
+        });
+
+        code.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                changeStart = start;
+                changeBefore = count;
+                changeCount = after;
+                if (count == 1 && after == 0 && start < s.length()) {
+                    deletedChar = s.charAt(start);
+                }
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                if (!programmaticEdit && !adjustingText && !highlighting) {
+                    handleAutoEdit(s);
+                }
+                if (!highlighting && !completing && !adjustingText) {
+                    highlightHandler.removeCallbacks(highlightTask);
+                    highlightHandler.postDelayed(highlightTask, 160);
+                }
+                if (!completing && !adjustingText) {
+                    highlightHandler.removeCallbacks(autocompleteTask);
+                    highlightHandler.postDelayed(autocompleteTask, 200);
+                }
+                if (!highlighting && !completing && !adjustingText) {
+                    scheduleLint(900);
+                }
+                code.post(() -> code.refreshLineNumbers());
+                code.post(MainActivity.this::syncScroller);
+            }
+        });
+        code.setOnCursorListener(() -> {
+            updateLineInfo();
+            if (!highlighting && !adjustingText) {
+                highlightHandler.removeCallbacks(highlightTask);
+                highlightHandler.postDelayed(highlightTask, 70);
+            }
+        });
+        code.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == android.view.KeyEvent.KEYCODE_TAB
+                    && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                insertText("    ");
+                return true;
+            }
+            return false;
+        });
+        code.setOnFocusChangeListener((v, hasFocus) -> {
+            if (!hasFocus) {
+                dismissCompletion();
+            }
+        });
+
+        fastScroller.setListener(progress -> {
+            dismissCompletion();
+            int max = maxCodeScroll();
+            int target = Math.max(0, Math.min(progress, max));
+            if (code.getScrollY() != target) {
+                code.scrollTo(0, target);
+            }
+        });
+        code.getViewTreeObserver().addOnScrollChangedListener(this::syncScroller);
+
+        menuButton.setOnClickListener(v -> {
+            if (mode == MODE_CODE && !showOutput) {
+                if (isDrawerOpen) {
+                    closeDrawer();
+                } else {
+                    openDrawer();
+                }
+            } else {
+                backToEditor();
+            }
+        });
+        openButton.setOnClickListener(v -> openFile());
+        moreButton.setOnClickListener(v -> showMoreMenu());
+        fab.setOnClickListener(v -> onFabClick());
+        sendButton.setOnClickListener(v -> sendInput());
+        scrim.setOnClickListener(v -> closeDrawer());
+
+        drawerInterpreter.setOnClickListener(v -> {
+            closeDrawer();
+            switchMode(MODE_PYTHON);
+        });
+        drawerTerminal.setOnClickListener(v -> {
+            closeDrawer();
+            switchMode(MODE_TERMINAL);
+        });
+        drawerPip.setOnClickListener(v -> {
+            closeDrawer();
+            openPip();
+        });
+        drawerNew.setOnClickListener(v -> {
+            closeDrawer();
+            newFile();
+        });
+        drawerOpen.setOnClickListener(v -> {
+            closeDrawer();
+            openFile();
+        });
+        drawerSave.setOnClickListener(v -> {
+            closeDrawer();
+            saveFile();
+        });
+        drawerSettings.setOnClickListener(v -> {
+            closeDrawer();
+            showSettings();
+        });
+        drawerInfo.setOnClickListener(v -> {
+            closeDrawer();
+            showInfo();
+        });
+
+        for (int i = 0; i < quickIds.length; i++) {
+            final String key = quickKeys[i];
+            Button b = findViewById(quickIds[i]);
+            b.setOnClickListener(v -> insertText(key));
+        }
+        Button untab = findViewById(R.id.quickUntab);
+        untab.setPaintFlags(untab.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
+        untab.setOnClickListener(v -> removeIndent());
+
+        File main = new File(scriptsDir, "main.py");
+        String mainText;
+        if (main.exists()) {
+            mainText = readFile(main);
+        } else {
+            mainText = "print(\"Hello from Python on Android!\")\n";
+            writeFile(main, mainText);
+        }
+        EditorTab initial = new EditorTab();
+        initial.file = main;
+        initial.name = main.getName();
+        initial.text = mainText;
+        tabs.add(initial);
+        activeTab = initial;
+        currentFile = main;
+        currentName = main.getName();
+        setCodeText(mainText);
+        updateTabStrip();
+
+        applyFont();
+        applyTheme();
+        applyLanguage();
+        applyMode();
+        updateTitle();
+        setupInsets();
+        showSplash();
+
+        if (Build.VERSION.SDK_INT <= 28
+                && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }, REQ_STORAGE);
+        }
+    }
+
+    private int px(float dpValue) {
+        return Math.round(dpValue * getResources().getDisplayMetrics().density);
+    }
+
+    // Android 15+ (API 35+) draws the app edge-to-edge and ignores window flags.
+    private void setupInsets() {
+        if (Build.VERSION.SDK_INT < 35) {
+            return;
+        }
+        final int headerPadTop = drawerHeader.getPaddingTop();
+        final int fabMargin = ((ViewGroup.MarginLayoutParams) fab.getLayoutParams()).bottomMargin;
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            Insets bars = insets.getInsets(WindowInsets.Type.systemBars());
+            Insets ime = insets.getInsets(WindowInsets.Type.ime());
+            int bottom = Math.max(bars.bottom, ime.bottom);
+            insetTop = bars.top;
+            insetBottom = bars.bottom;
+            content.setPadding(0, bars.top, 0, bottom);
+            drawerHeader.setPadding(drawerHeader.getPaddingLeft(), headerPadTop + bars.top,
+                    drawerHeader.getPaddingRight(), drawerHeader.getPaddingBottom());
+            drawer.setPadding(0, 0, 0, bars.bottom);
+            if (settingsOverlay != null) {
+                settingsOverlay.setPadding(0, bars.top, 0, bottom);
+            }
+            ViewGroup.MarginLayoutParams lp =
+                    (ViewGroup.MarginLayoutParams) fab.getLayoutParams();
+            lp.bottomMargin = fabMargin + bottom;
+            fab.setLayoutParams(lp);
+            return insets;
+        });
+        root.requestApplyInsets();
+    }
+
+    private void applySystemBars() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                boolean light = "light".equals(theme.key);
+                int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                controller.setSystemBarsAppearance(light ? mask : 0, mask);
+            }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions,
+                                           int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_STORAGE && grantResults.length > 0
+                && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+            toast(L.get("storageDenied"));
+        }
+        if (requestCode == REQ_NOTIF && grantResults.length > 0
+                && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+            toast(L.get("notifDenied"));
+        }
+    }
+
+    private void ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+                    REQ_NOTIF);
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (helpOverlay != null) {
+            closeHelp();
+            return;
+        }
+        if (settingsOverlay != null) {
+            closeSettings();
+            return;
+        }
+        if (completionPopup != null) {
+            dismissCompletion();
+            return;
+        }
+        if (isDrawerOpen) {
+            closeDrawer();
+            return;
+        }
+        if (mode != MODE_CODE || showOutput) {
+            backToEditor();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void backToEditor() {
+        if (mode == MODE_CODE && showOutput) {
+            showOutput = false;
+            applyMode();
+        } else {
+            switchMode(MODE_CODE);
+        }
+    }
+
+    private void openDrawer() {
+        if (isDrawerOpen) {
+            return;
+        }
+        isDrawerOpen = true;
+        updateLineInfo();
+        drawer.setVisibility(View.VISIBLE);
+        drawer.setTranslationX(-drawerWidth);
+        drawer.animate().translationX(0f).setDuration(180).start();
+        scrim.setVisibility(View.VISIBLE);
+        scrim.setAlpha(0f);
+        scrim.animate().alpha(0.5f).setDuration(180).start();
+    }
+
+    private void closeDrawer() {
+        if (!isDrawerOpen) {
+            return;
+        }
+        isDrawerOpen = false;
+        drawer.animate().translationX(-drawerWidth).setDuration(150)
+                .withEndAction(() -> drawer.setVisibility(View.GONE)).start();
+        scrim.animate().alpha(0f).setDuration(150)
+                .withEndAction(() -> scrim.setVisibility(View.GONE)).start();
+    }
+
+    // ---- Fast scroll ----
+
+    private int maxCodeScroll() {
+        Layout layout = code.getLayout();
+        if (layout == null || code.getHeight() <= 0) {
+            return 0;
+        }
+        int content = layout.getHeight() + code.getCompoundPaddingTop()
+                + code.getCompoundPaddingBottom();
+        return Math.max(0, content - code.getHeight());
+    }
+
+    private void syncScroller() {
+        if (fastScroller == null) {
+            return;
+        }
+        int max = maxCodeScroll();
+        fastScroller.setRange(max);
+        if (!fastScroller.isDragging()) {
+            fastScroller.setProgress(Math.max(0, code.getScrollY()));
+        }
+        boolean editorVisible = mode == MODE_CODE && !showOutput;
+        fastScroller.setVisibility(editorVisible && max > 0 ? View.VISIBLE : View.INVISIBLE);
+        code.invalidate();
+    }
+
+    // ---- Fonts ----
+
+    private void applyFont() {
+        String key = prefs.getString(L.KEY_FONT, "system");
+        Typeface tf = Typeface.MONOSPACE;
+        try {
+            if ("jetbrains".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/jetbrains_mono.ttf");
+            } else if ("sourcecode".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/source_code_pro.ttf");
+            } else if ("jetbrains_nerd".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/jetbrains_nerd.ttf");
+            } else if ("hasklig_nerd".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/hasklig_nerd.otf");
+            } else if ("cascadia".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/cascadia_code.ttf");
+            } else if ("fira".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/fira_code.ttf");
+            } else if ("plex".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/ibm_plex_mono.ttf");
+            } else if ("ubuntu".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/ubuntu_mono.ttf");
+            } else if ("monocraft".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/monocraft.ttf");
+            } else if ("custom".equals(key)) {
+                String path = prefs.getString(L.KEY_CUSTOM_FONT, null);
+                if (path != null) {
+                    File file = new File(path);
+                    if (file.exists()) {
+                        tf = Typeface.createFromFile(file);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            tf = Typeface.MONOSPACE;
+        }
+        if (tf == null) {
+            tf = Typeface.MONOSPACE;
+        }
+        code.setTypeface(tf);
+        output.setTypeface(tf);
+        inputField.setTypeface(tf);
+        applyFontSize();
+        code.post(this::syncScroller);
+    }
+
+    private int fontSize() {
+        int size = prefs.getInt(L.KEY_FONT_SIZE, 14);
+        if (size < 8) {
+            size = 8;
+        }
+        if (size > 36) {
+            size = 36;
+        }
+        return size;
+    }
+
+    private void applyFontSize() {
+        code.setTextSize(TypedValue.COMPLEX_UNIT_SP, fontSize());
+        applyLineNumbers();
+        code.post(this::syncScroller);
+    }
+
+    private void applyLineNumbers() {
+        boolean show = prefs.getBoolean(L.KEY_LINE_NUMBERS, true);
+        boolean right = "right".equals(prefs.getString(L.KEY_LINE_NUM_POS, "left"));
+        code.setLineNumberStyle(show, right, theme.labelText, code.getTextSize() * 0.85f);
+        code.post(this::syncScroller);
+    }
+
+    private static boolean isPlainName(String name) {
+        return name != null && name.toLowerCase(Locale.ROOT).endsWith(".txt");
+    }
+
+    private boolean isPlainFile() {
+        return isPlainName(currentName);
+    }
+
+    private static String normalizeFileName(String name) {
+        String lower = name.toLowerCase(Locale.ROOT);
+        if (lower.endsWith(".py") || lower.endsWith(".txt") || lower.endsWith(".pyc")) {
+            return name;
+        }
+        return name + ".py";
+    }
+
+    private void pickCustomFont() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_FONT);
+        } catch (Exception e) {
+            toast(L.get("cannotOpen") + e.getMessage());
+        }
+    }
+
+    // ---- Splash ----
+
+    private void showSplash() {
+        final FrameLayout splash = new FrameLayout(this);
+        splash.setBackgroundColor(theme.bg);
+        splash.setClickable(true);
+        splash.setFocusable(true);
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.ic_splash);
+        int size = px(96);
+        box.addView(logo, new LinearLayout.LayoutParams(size, size));
+
+        TextView name = new TextView(this);
+        name.setText("PyIDE");
+        name.setTextSize(34);
+        name.setTypeface(Typeface.DEFAULT_BOLD);
+        name.setTextColor(theme.titleText);
+        name.setPadding(0, px(16), 0, 0);
+        box.addView(name);
+
+        TextView sub = new TextView(this);
+        sub.setText(L.get("infoStudio"));
+        sub.setTextSize(13);
+        sub.setTextColor(theme.labelText);
+        sub.setPadding(0, px(4), 0, px(22));
+        box.addView(sub);
+
+        ProgressBar bar = new ProgressBar(this, null,
+                android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setIndeterminateTintList(ColorStateList.valueOf(theme.accent));
+        box.addView(bar, new LinearLayout.LayoutParams(px(140), px(4)));
+
+        splash.addView(box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        root.addView(splash, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        splash.postDelayed(() -> splash.animate().alpha(0f).setDuration(250)
+                .withEndAction(() -> root.removeView(splash)).start(), 900);
+    }
+
+    // ---- Autocomplete ----
+
+    private void addMatches(List<String> out, String[] words, String prefix) {
+        for (String w : words) {
+            if (out.size() >= 6) {
+                return;
+            }
+            if (w.startsWith(prefix) && !w.equals(prefix) && !out.contains(w)) {
+                out.add(w);
+            }
+        }
+    }
+
+    private void maybeAutocomplete() {
+        if (mode != MODE_CODE || showOutput || adjustingText || isPlainFile()
+                || !prefs.getBoolean(L.KEY_AUTOCOMPLETE, true)) {
+            dismissCompletion();
+            return;
+        }
+        Editable text = code.getText();
+        if (text == null) {
+            return;
+        }
+        int cursor = code.getSelectionStart();
+        if (cursor <= 0 || cursor != code.getSelectionEnd()) {
+            dismissCompletion();
+            return;
+        }
+        int start = cursor;
+        while (start > 0) {
+            char c = text.charAt(start - 1);
+            if (Character.isLetterOrDigit(c) || c == '_') {
+                start--;
+            } else {
+                break;
+            }
+        }
+        int len = cursor - start;
+        boolean afterDot = start > 0 && text.charAt(start - 1) == '.';
+        if (len == 0 || (len < 2 && !afterDot)) {
+            dismissCompletion();
+            return;
+        }
+        int lineStart = start;
+        while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') {
+            lineStart--;
+        }
+        String before = text.toString().substring(lineStart, start);
+        if (before.indexOf('#') >= 0) {
+            dismissCompletion();
+            return;
+        }
+        int single = 0;
+        int dbl = 0;
+        for (int i = 0; i < before.length(); i++) {
+            char c = before.charAt(i);
+            if (c == '\'') {
+                single++;
+            } else if (c == '"') {
+                dbl++;
+            }
+        }
+        if (single % 2 == 1 || dbl % 2 == 1) {
+            dismissCompletion();
+            return;
+        }
+        String prefix = text.subSequence(start, cursor).toString();
+        List<String> results = new ArrayList<>();
+        addMatches(results, KEYWORD_WORDS, prefix);
+        addMatches(results, BUILTIN_WORDS, prefix);
+        Matcher m = WORD_PATTERN.matcher(text);
+        while (m.find() && results.size() < 6) {
+            String w = m.group();
+            if (w.startsWith(prefix) && !w.equals(prefix) && !results.contains(w)) {
+                results.add(w);
+            }
+        }
+        if (results.isEmpty()) {
+            dismissCompletion();
+            return;
+        }
+        showCompletion(results, start, cursor);
+    }
+
+    private void showCompletion(List<String> items, int start, int cursor) {
+        dismissCompletion();
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setBackground(roundBg(theme.panel, 10));
+        list.setPadding(px(2), px(2), px(2), px(2));
+        for (int i = 0; i < Math.min(6, items.size()); i++) {
+            final String word = items.get(i);
+            TextView row = new TextView(this);
+            row.setText(word);
+            row.setTextSize(15);
+            row.setTextColor(theme.text);
+            row.setPadding(px(12), px(9), px(12), px(9));
+            row.setBackgroundResource(R.drawable.row_bg);
+            row.setClickable(true);
+            row.setOnClickListener(v -> acceptCompletion(word, start, cursor));
+            list.addView(row);
+        }
+        int width = px(190);
+        PopupWindow popup = new PopupWindow(list, width,
+                ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(px(6));
+        popup.setOutsideTouchable(true);
+        popup.setInputMethodMode(PopupWindow.INPUT_METHOD_NOT_NEEDED);
+        completionPopup = popup;
+        int x = px(10);
+        int y = px(40);
+        Layout layout = code.getLayout();
+        if (layout != null) {
+            int line = layout.getLineForOffset(start);
+            x = (int) layout.getPrimaryHorizontal(start)
+                    + code.getTotalPaddingLeft() - code.getScrollX();
+            y = layout.getLineBottom(line)
+                    + code.getTotalPaddingTop() - code.getScrollY();
+        }
+        int[] loc = new int[2];
+        code.getLocationOnScreen(loc);
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int sx = Math.max(px(8), Math.min(loc[0] + x, screenW - width - px(8)));
+        try {
+            popup.showAtLocation(root, Gravity.NO_GRAVITY, sx, loc[1] + y);
+        } catch (Exception ignored) {
+            completionPopup = null;
+        }
+    }
+
+    private void acceptCompletion(String word, int start, int end) {
+        dismissCompletion();
+        Editable text = code.getText();
+        if (text == null || end > text.length()) {
+            return;
+        }
+        completing = true;
+        try {
+            text.replace(start, end, word);
+            code.setSelection(Math.min(start + word.length(), text.length()));
+        } finally {
+            completing = false;
+        }
+        highlightHandler.removeCallbacks(highlightTask);
+        highlightHandler.postDelayed(highlightTask, 300);
+        code.post(this::syncScroller);
+    }
+
+    private void dismissCompletion() {
+        if (completionPopup != null) {
+            try {
+                completionPopup.dismiss();
+            } catch (Exception ignored) {
+            }
+            completionPopup = null;
+        }
+    }
+
+    // ---- Styled dialogs ----
+
+    private GradientDrawable roundBg(int color, int radiusDp) {
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color);
+        bg.setCornerRadius(px(radiusDp));
+        return bg;
+    }
+
+    private LinearLayout dialogContent() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setBackground(roundBg(theme.panel, 16));
+        layout.setPadding(px(18), px(16), px(18), px(12));
+        return layout;
+    }
+
+    private TextView dialogTitle(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(19);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setTextColor(theme.titleText);
+        tv.setPadding(0, 0, 0, px(10));
+        return tv;
+    }
+
+    private TextView sectionLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(13);
+        tv.setTextColor(theme.labelText);
+        tv.setPadding(0, px(12), 0, px(2));
+        return tv;
+    }
+
+    private TextView menuRow(int iconRes, String text, Runnable action) {
+        TextView row = new TextView(this);
+        row.setText(text);
+        row.setTextSize(15);
+        row.setTextColor(theme.text);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(px(10), px(14), px(10), px(14));
+        row.setBackgroundResource(R.drawable.row_bg);
+        Drawable icon = getDrawable(iconRes).mutate();
+        icon.setTint(theme.text);
+        row.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
+        row.setCompoundDrawablePadding(px(16));
+        row.setClickable(true);
+        row.setOnClickListener(v -> action.run());
+        return row;
+    }
+
+    private Button dialogButton(String text, int color, Runnable action) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(color);
+        b.setBackgroundResource(R.drawable.row_bg);
+        b.setPadding(px(12), px(8), px(12), px(8));
+        b.setMinWidth(0);
+        b.setMinHeight(0);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private LinearLayout buttonsRow(Button... buttons) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.END);
+        row.setPadding(0, px(10), 0, 0);
+        for (Button b : buttons) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.leftMargin = px(4);
+            row.addView(b, lp);
+        }
+        return row;
+    }
+
+    private AlertDialog showCustomDialog(LinearLayout content) {
+        AlertDialog dialog = new AlertDialog.Builder(this).setView(content).create();
+        dialog.show();
+        Window w = dialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            int width = Math.min(px(520),
+                    (int) (getResources().getDisplayMetrics().widthPixels * 0.92f));
+            w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        return dialog;
+    }
+
+    private RadioButton radioButton(String text, boolean checked, RadioGroup group) {
+        RadioButton rb = new RadioButton(this);
+        rb.setText(text);
+        rb.setTextSize(15);
+        rb.setTextColor(theme.text);
+        rb.setId(View.generateViewId());
+        rb.setButtonTintList(ColorStateList.valueOf(theme.accent));
+        rb.setChecked(checked);
+        rb.setPadding(px(4), px(6), px(4), px(6));
+        group.addView(rb);
+        return rb;
+    }
+
+    // ---- Menus ----
+
+    private void showMoreMenu() {
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setBackground(roundBg(theme.panel, 12));
+        menu.setPadding(0, px(6), 0, px(6));
+        int width = px(270);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(menu);
+        PopupWindow popup = new PopupWindow(scroll, width,
+                ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        popup.setElevation(px(8));
+        popup.setOutsideTouchable(true);
+
+        boolean editorContext = mode == MODE_CODE && !showOutput;
+        boolean codeFile = editorContext && !isPyc && !isPlainFile();
+        if (running && editorContext && menuItemEnabled("backToOutput")) {
+            menu.addView(popupItem(R.drawable.ic_terminal, L.get("backToOutput"), popup,
+                    this::backToOutputView));
+        }
+        if (mode != MODE_CODE || showOutput) {
+            if (menuItemEnabled("copyOutput")) {
+                menu.addView(popupItem(R.drawable.ic_copy, L.get("copyOutput"), popup,
+                        this::copyOutput));
+            }
+            if (menuItemEnabled("clearOutput")) {
+                menu.addView(popupItem(R.drawable.ic_clear, L.get("clearOutput"), popup,
+                        () -> output.setText("")));
+            }
+        }
+        if (menuItemEnabled("newFile")) {
+            menu.addView(popupItem(R.drawable.ic_new, L.get("newFile"), popup, this::newFile));
+        }
+        if (menuItemEnabled("save")) {
+            menu.addView(popupItem(R.drawable.ic_save, L.get("save"), popup, this::saveFile));
+        }
+        if (menuItemEnabled("saveAs")) {
+            menu.addView(popupItem(R.drawable.ic_save_as, L.get("saveAs"), popup, this::saveAs));
+        }
+        if (!isPyc && menuItemEnabled("findReplace")) {
+            menu.addView(popupItem(R.drawable.ic_search, L.get("findReplace"), popup,
+                    this::showFindReplace));
+        }
+        if (codeFile) {
+            if (menuItemEnabled("formatCode")) {
+                menu.addView(popupItem(R.drawable.ic_format, L.get("formatCode"), popup,
+                        this::formatCode));
+            }
+            if (menuItemEnabled("compilePyc")) {
+                menu.addView(popupItem(R.drawable.ic_binary, L.get("compilePyc"), popup,
+                        this::compileToPyc));
+            }
+        }
+        if (menuItemEnabled("help")) {
+            menu.addView(popupItem(R.drawable.ic_help, L.get("help"), popup, this::showHelp));
+        }
+        if (menuItemEnabled("settings")) {
+            menu.addView(popupItem(R.drawable.ic_settings, L.get("settings"), popup,
+                    this::showSettings));
+        }
+        if (menuItemEnabled("info")) {
+            menu.addView(popupItem(R.drawable.ic_info, L.get("info"), popup, this::showInfo));
+        }
+        if (menu.getChildCount() == 0) {
+            menu.addView(popupItem(R.drawable.ic_settings, L.get("settings"), popup,
+                    this::showSettings));
+        }
+
+        int menuHeight = menu.getChildCount() * px(46) + px(12);
+        int maxHeight = (int) (getResources().getDisplayMetrics().heightPixels * 0.62f);
+        popup.setHeight(Math.min(menuHeight, maxHeight));
+        popup.showAsDropDown(moreButton, moreButton.getWidth() - width + px(4), px(4));
+    }
+
+    private boolean menuItemEnabled(String id) {
+        Set<String> disabled = prefs.getStringSet(L.KEY_MENU_DISABLED, null);
+        return disabled == null || !disabled.contains(id);
+    }
+
+    private void setMenuItemEnabled(String id, boolean enabled) {
+        Set<String> current = prefs.getStringSet(L.KEY_MENU_DISABLED, null);
+        Set<String> next = new HashSet<>();
+        if (current != null) {
+            next.addAll(current);
+        }
+        if (enabled) {
+            next.remove(id);
+        } else {
+            next.add(id);
+        }
+        prefs.edit().putStringSet(L.KEY_MENU_DISABLED, next).apply();
+    }
+
+    private void backToOutputView() {
+        if (mode == MODE_CODE) {
+            showOutput = true;
+            applyMode();
+        }
+    }
+
+    private TextView popupItem(int iconRes, String text, PopupWindow popup, Runnable action) {
+        TextView row = menuRow(iconRes, text, () -> {
+            popup.dismiss();
+            action.run();
+        });
+        row.setPadding(px(16), px(12), px(16), px(12));
+        return row;
+    }
+
+    private void onFabClick() {
+        if (running) {
+            stopScript();
+            return;
+        }
+        if (mode == MODE_CODE) {
+            runScript();
+        } else {
+            sendInput();
+        }
+    }
+
+    private void updateFab() {
+        if (running) {
+            fab.setText("■");
+            fab.setVisibility(View.VISIBLE);
+            return;
+        }
+        fab.setText("▶");
+        boolean editorVisible = mode == MODE_CODE && !showOutput;
+        boolean runnable = !isPlainFile();
+        fab.setVisibility((editorVisible && runnable) || mode != MODE_CODE
+                ? View.VISIBLE : View.GONE);
+    }
+
+    private void insertText(String text) {
+        EditText target = inputField.hasFocus() ? inputField : code;
+        int start = Math.max(0, target.getSelectionStart());
+        int end = Math.max(0, target.getSelectionEnd());
+        if (start > end) {
+            int tmp = start;
+            start = end;
+            end = tmp;
+        }
+        Editable editable = target.getText();
+        editable.replace(start, Math.min(end, editable.length()), text);
+        target.setSelection(Math.min(start + text.length(), editable.length()));
+    }
+
+    private void updateLineInfo() {
+        int offset = code.getSelectionStart();
+        if (offset < 0) {
+            offset = 0;
+        }
+        int total = Math.max(1, code.getLineCount());
+        int line = code.getLayout() != null
+                ? code.getLayout().getLineForOffset(offset) + 1
+                : 1;
+        drawerLine.setText(L.get("lineLabel") + line + "/" + total);
+        drawerOffset.setText(L.get("offsetLabel") + offset);
+        String name = currentName != null ? currentName
+                : (currentFile != null ? currentFile.getName() : L.get("untitled"));
+        drawerFile.setText(name);
+    }
+
+    private void tintIcon(ImageButton button, int color) {
+        button.setColorFilter(color);
+    }
+
+    private void applyTheme() {
+        root.setBackgroundColor(theme.bg);
+        appBar.setBackgroundColor(theme.toolbar);
+        body.setBackgroundColor(theme.bg);
+        title.setTextColor(theme.text);
+        tintIcon(menuButton, theme.text);
+        tintIcon(openButton, theme.text);
+        tintIcon(moreButton, theme.text);
+
+        code.setBackgroundColor(theme.bg);
+        code.setTextColor(theme.text);
+        code.setHintTextColor(theme.hint);
+        code.setHighlightColor(theme.selection);
+
+        fastScroller.setColors(theme.accent, Color.argb(70, Color.red(theme.text),
+                Color.green(theme.text), Color.blue(theme.text)));
+
+        outputLabel.setBackgroundColor(theme.outputBg);
+        outputLabel.setTextColor(theme.labelText);
+        outputScroll.setBackgroundColor(theme.outputBg);
+        outputWrap.setBackgroundColor(theme.outputBg);
+        output.setTextColor(theme.outputText);
+        tabScroll.setBackgroundColor(theme.panel);
+        updateTabStrip();
+        lintStatus.setBackgroundColor(theme.panel);
+        lintStatus.setTextColor(theme.labelText);
+
+        inputBar.setBackgroundColor(theme.toolbar);
+        quickBar.setBackgroundColor(theme.panel);
+        for (int id : quickIds) {
+            Button b = findViewById(id);
+            b.setTextColor(theme.buttonText);
+        }
+        ((Button) findViewById(R.id.quickUntab)).setTextColor(theme.buttonText);
+        inputField.setBackgroundColor(theme.buttonBg);
+        inputField.setTextColor(theme.text);
+        inputField.setHintTextColor(theme.hint);
+        sendButton.setBackgroundColor(theme.buttonBg);
+        sendButton.setTextColor(theme.buttonText);
+
+        drawerHeader.setBackgroundColor(theme.toolbar);
+        drawerFile.setTextColor(theme.text);
+        drawerLine.setTextColor(theme.labelText);
+        drawerOffset.setTextColor(theme.labelText);
+        drawer.setBackgroundColor(theme.panel);
+        TextView[] rows = {drawerInterpreter, drawerTerminal, drawerPip,
+                drawerNew, drawerOpen, drawerSave, drawerSettings, drawerInfo};
+        for (TextView row : rows) {
+            row.setTextColor(theme.text);
+            row.setCompoundDrawableTintList(ColorStateList.valueOf(theme.text));
+        }
+        sectionRun.setTextColor(theme.labelText);
+
+        applyModeColors();
+        applyLineNumbers();
+        applySystemBars();
+        applyHighlight();
+        updateLintStatusUi();
+    }
+
+    private void applyModeColors() {
+        // Mode is chosen from the drawer; tabs are no longer shown.
+    }
+
+    private void applyLanguage() {
+        openButton.setContentDescription(L.get("open"));
+        menuButton.setContentDescription(L.get("menu"));
+        moreButton.setContentDescription(L.get("more"));
+        sendButton.setText(L.get("send"));
+        code.setHint(L.get("codeHint"));
+        outputLabel.setText(L.get("output"));
+        sectionRun.setText(L.get("sectionRun"));
+        updateTabStrip();
+        drawerInterpreter.setText(L.get("interpreter"));
+        drawerTerminal.setText(L.get("modeTerminal"));
+        drawerPip.setText(L.get("pip"));
+        drawerNew.setText(L.get("new"));
+        drawerOpen.setText(L.get("open"));
+        drawerSave.setText(L.get("save"));
+        drawerSettings.setText(L.get("settings"));
+        drawerInfo.setText(L.get("info"));
+        updateInputHint();
+        updateTitle();
+    }
+
+    private void updateInputHint() {
+        if (mode == MODE_TERMINAL) {
+            inputField.setHint(L.get("terminalHint"));
+        } else if (mode == MODE_PYTHON) {
+            inputField.setHint(L.get("replHint"));
+        } else {
+            inputField.setHint(L.get("inputHint"));
+        }
+    }
+
+    private void applyMode() {
+        dismissCompletion();
+        boolean editorVisible = mode == MODE_CODE && !showOutput;
+        codeWrap.setVisibility(editorVisible ? View.VISIBLE : View.GONE);
+        outputLabel.setVisibility(View.GONE);
+        outputWrap.setVisibility(editorVisible ? View.GONE : View.VISIBLE);
+        outputScroll.setVisibility(View.VISIBLE);
+        tabScroll.setVisibility(editorVisible ? View.VISIBLE : View.GONE);
+        quickBar.setVisibility(editorVisible ? View.VISIBLE : View.GONE);
+        inputBar.setVisibility(editorVisible ? View.GONE : View.VISIBLE);
+        menuButton.setImageResource(editorVisible ? R.drawable.ic_menu : R.drawable.ic_back);
+        tintIcon(menuButton, theme.text);
+        updateFab();
+        updateInputHint();
+        updateTitle();
+        updateLintVisibility();
+        code.post(this::syncScroller);
+    }
+
+    private void switchMode(int newMode) {
+        if (newMode == mode) {
+            return;
+        }
+        if (running && mode == MODE_CODE) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        if (running && newMode == MODE_CODE) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        mode = newMode;
+        showOutput = false;
+        if (mode == MODE_TERMINAL) {
+            output.setText("");
+            if (!terminalStarted) {
+                terminalStarted = true;
+                appendOutput(L.get("terminalWelcome") + "$ ");
+            } else {
+                appendOutput("$ ");
+            }
+        } else if (mode == MODE_PYTHON) {
+            output.setText("");
+            if (!replStarted) {
+                replStarted = true;
+                appendOutput(L.get("replWelcome") + ">>> ");
+            } else {
+                appendOutput(">>> ");
+            }
+        }
+        applyMode();
+    }
+
+    private void openPip() {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        if (mode != MODE_TERMINAL) {
+            mode = MODE_TERMINAL;
+            showOutput = false;
+            output.setText("");
+            if (!terminalStarted) {
+                terminalStarted = true;
+                appendOutput(L.get("terminalWelcome"));
+            }
+            appendOutput("$ ");
+            applyMode();
+        }
+        inputField.setText("pip ");
+        inputField.setSelection(inputField.getText().length());
+        inputField.requestFocus();
+    }
+
+    private void setCodeText(String text) {
+        programmaticEdit = true;
+        try {
+            code.setText(text);
+        } finally {
+            programmaticEdit = false;
+        }
+    }
+
+    private static boolean isOpening(char c) {
+        return c == '(' || c == '[' || c == '{';
+    }
+
+    private static boolean isClosing(char c) {
+        return c == ')' || c == ']' || c == '}';
+    }
+
+    private static boolean isBracket(char c) {
+        return isOpening(c) || isClosing(c);
+    }
+
+    private static char closingFor(char c) {
+        if (c == '(') {
+            return ')';
+        }
+        if (c == '[') {
+            return ']';
+        }
+        if (c == '{') {
+            return '}';
+        }
+        if (c == '\'' || c == '"') {
+            return c;
+        }
+        return 0;
+    }
+
+    private static boolean isIdentChar(char c) {
+        return Character.isLetterOrDigit(c) || c == '_';
+    }
+
+    /** Auto-close brackets and quotes, auto-indent after ':', Tab to spaces. */
+    private void handleAutoEdit(Editable s) {
+        if (!prefs.getBoolean(L.KEY_AUTO_PAIRS, true)) {
+            return;
+        }
+        int start = changeStart;
+        int before = changeBefore;
+        int count = changeCount;
+        char deleted = deletedChar;
+        if (count == 1 && before == 0 && start >= 0 && start < s.length()) {
+            char c = s.charAt(start);
+            if (c == '\t') {
+                adjustingText = true;
+                try {
+                    s.replace(start, start + 1, "    ");
+                    code.setSelection(Math.min(start + 4, s.length()));
+                } finally {
+                    adjustingText = false;
+                }
+                return;
+            }
+            if (c == '\n') {
+                int lineStart = start;
+                while (lineStart > 0 && s.charAt(lineStart - 1) != '\n') {
+                    lineStart--;
+                }
+                String line = s.subSequence(lineStart, start).toString();
+                int indentLen = 0;
+                while (indentLen < line.length() && line.charAt(indentLen) == ' ') {
+                    indentLen++;
+                }
+                String indent = line.substring(0, indentLen);
+                String trimmed = line.trim();
+                if (trimmed.endsWith(":") || trimmed.endsWith("(")
+                        || trimmed.endsWith("[") || trimmed.endsWith("{")) {
+                    indent += "    ";
+                }
+                if (!indent.isEmpty()) {
+                    adjustingText = true;
+                    try {
+                        s.insert(start + 1, indent);
+                        code.setSelection(Math.min(start + 1 + indent.length(), s.length()));
+                    } finally {
+                        adjustingText = false;
+                    }
+                }
+                return;
+            }
+            char close = closingFor(c);
+            if (close != 0) {
+                boolean quote = c == '\'' || c == '"';
+                if (quote && start + 1 < s.length() && s.charAt(start + 1) == close) {
+                    adjustingText = true;
+                    try {
+                        s.delete(start, start + 1);
+                        code.setSelection(Math.min(start + 1, s.length()));
+                    } finally {
+                        adjustingText = false;
+                    }
+                    return;
+                }
+                if (quote && start > 0 && isIdentChar(s.charAt(start - 1))) {
+                    return;
+                }
+                if (start + 1 >= s.length() || s.charAt(start + 1) != close) {
+                    adjustingText = true;
+                    try {
+                        s.insert(start + 1, String.valueOf(close));
+                        code.setSelection(Math.min(start + 1, s.length()));
+                    } finally {
+                        adjustingText = false;
+                    }
+                }
+                return;
+            }
+            if (isClosing(c) && start + 1 < s.length() && s.charAt(start + 1) == c) {
+                adjustingText = true;
+                try {
+                    s.delete(start, start + 1);
+                    code.setSelection(Math.min(start + 1, s.length()));
+                } finally {
+                    adjustingText = false;
+                }
+                return;
+            }
+        } else if (before == 1 && count == 0 && start >= 0) {
+            char close = closingFor(deleted);
+            if (close != 0 && start < s.length() && s.charAt(start) == close
+                    && code.getSelectionStart() == start
+                    && code.getSelectionEnd() == start) {
+                adjustingText = true;
+                try {
+                    s.delete(start, start + 1);
+                    code.setSelection(Math.min(start, s.length()));
+                } finally {
+                    adjustingText = false;
+                }
+            }
+        }
+    }
+
+    private void applyHighlight() {
+        Editable text = code.getText();
+        if (text == null || highlighting) {
+            return;
+        }
+        highlighting = true;
+        try {
+            Object[] fg = text.getSpans(0, text.length(), ForegroundColorSpan.class);
+            for (Object span : fg) {
+                text.removeSpan(span);
+            }
+            Object[] bg = text.getSpans(0, text.length(), BackgroundColorSpan.class);
+            for (Object span : bg) {
+                text.removeSpan(span);
+            }
+            if (mode != MODE_CODE || isPlainFile() || text.length() > MAX_HIGHLIGHT_CHARS) {
+                return;
+            }
+            Matcher matcher = TOKEN.matcher(text);
+            while (matcher.find()) {
+                int start = matcher.start();
+                int end = matcher.end();
+                String token = matcher.group();
+                char first = token.charAt(0);
+                int color;
+                if (first == '#') {
+                    color = theme.comment;
+                } else if (first == '\"' || first == '\'') {
+                    color = theme.string;
+                } else if (first >= '0' && first <= '9') {
+                    color = theme.number;
+                } else if (KEYWORD_SET.contains(token)) {
+                    color = theme.keyword;
+                } else {
+                    color = theme.builtin;
+                }
+                text.setSpan(new ForegroundColorSpan(color), start, end,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            if (code.hasFocus()) {
+                applyCursorHighlights(text);
+            }
+        } finally {
+            highlighting = false;
+        }
+    }
+
+    private void applyCursorHighlights(Editable text) {
+        int len = text.length();
+        int selStart = code.getSelectionStart();
+        int selEnd = code.getSelectionEnd();
+        if (selStart < 0 || selEnd < 0) {
+            return;
+        }
+        int pos = Math.min(selStart, selEnd);
+        int pairColor = theme.selection;
+        int wordColor = Color.argb(64, Color.red(theme.accent),
+                Color.green(theme.accent), Color.blue(theme.accent));
+        // Matching bracket around the cursor.
+        int bracketIndex = -1;
+        if (selStart == selEnd) {
+            if (pos > 0 && isBracket(text.charAt(pos - 1))) {
+                bracketIndex = pos - 1;
+            } else if (pos < len && isBracket(text.charAt(pos))) {
+                bracketIndex = pos;
+            }
+        }
+        if (bracketIndex >= 0) {
+            int match = findMatchingBracket(text, bracketIndex);
+            if (match >= 0) {
+                text.setSpan(new BackgroundColorSpan(pairColor), bracketIndex,
+                        bracketIndex + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new BackgroundColorSpan(pairColor), match, match + 1,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        // Matching quote around the cursor or on the same line.
+        int quoteIndex = -1;
+        if (selStart == selEnd) {
+            if (pos > 0 && (text.charAt(pos - 1) == '\'' || text.charAt(pos - 1) == '"')) {
+                quoteIndex = pos - 1;
+            } else if (pos < len && (text.charAt(pos) == '\'' || text.charAt(pos) == '"')) {
+                quoteIndex = pos;
+            }
+        }
+        if (quoteIndex >= 0) {
+            int match = findMatchingQuote(text, quoteIndex);
+            if (match >= 0) {
+                text.setSpan(new BackgroundColorSpan(pairColor), quoteIndex,
+                        quoteIndex + 1, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                text.setSpan(new BackgroundColorSpan(pairColor), match, match + 1,
+                        Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+        }
+        // All occurrences of the word under the cursor.
+        if (bracketIndex < 0 && quoteIndex < 0 && len <= MAX_WORD_SCAN_CHARS) {
+            int wordStart = pos;
+            int wordEnd = pos;
+            while (wordStart > 0 && isIdentChar(text.charAt(wordStart - 1))) {
+                wordStart--;
+            }
+            while (wordEnd < len && isIdentChar(text.charAt(wordEnd))) {
+                wordEnd++;
+            }
+            if (wordEnd > wordStart && text.charAt(wordStart) != '\n') {
+                String word = text.subSequence(wordStart, wordEnd).toString();
+                if (!word.isEmpty() && (Character.isLetter(word.charAt(0)) || word.charAt(0) == '_')) {
+                    Matcher m = WORD_PATTERN.matcher(text);
+                    int count = 0;
+                    while (m.find() && count < 400) {
+                        if (m.group().equals(word)) {
+                            text.setSpan(new BackgroundColorSpan(wordColor), m.start(),
+                                    m.end(), Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                            count++;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private int findMatchingBracket(Editable text, int index) {
+        char c = text.charAt(index);
+        boolean forward;
+        char other;
+        if (isOpening(c)) {
+            forward = true;
+            other = closingFor(c);
+        } else if (isClosing(c)) {
+            forward = false;
+            if (c == ')') {
+                other = '(';
+            } else if (c == ']') {
+                other = '[';
+            } else {
+                other = '{';
+            }
+        } else {
+            return -1;
+        }
+        int depth = 0;
+        int len = text.length();
+        for (int i = index; i >= 0 && i < len; i += forward ? 1 : -1) {
+            char x = text.charAt(i);
+            if (x == c) {
+                depth++;
+            } else if (x == other) {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
+    }
+
+    private int findMatchingQuote(Editable text, int index) {
+        char q = text.charAt(index);
+        int len = text.length();
+        int lineStart = index;
+        while (lineStart > 0 && text.charAt(lineStart - 1) != '\n') {
+            lineStart--;
+        }
+        int lineEnd = index + 1;
+        while (lineEnd < len && text.charAt(lineEnd) != '\n') {
+            lineEnd++;
+        }
+        // Find the other unescaped quote on the same line.
+        int forward = -1;
+        for (int i = index + 1; i < lineEnd; i++) {
+            char x = text.charAt(i);
+            if (x == '\\') {
+                i++;
+                continue;
+            }
+            if (x == q) {
+                forward = i;
+                break;
+            }
+        }
+        if (forward >= 0) {
+            return forward;
+        }
+        int backward = -1;
+        for (int i = index - 1; i >= lineStart; i--) {
+            char x = text.charAt(i);
+            if (x == q && (i == 0 || text.charAt(i - 1) != '\\')) {
+                backward = i;
+                break;
+            }
+        }
+        return backward;
+    }
+
+    private void newFile() {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        openNewTab(null, null, null, false, null, "");
+    }
+
+    private void saveCurrentTabState() {
+        if (activeTab == null) {
+            return;
+        }
+        syncActiveTab();
+        if (!isPyc) {
+            activeTab.text = code.getText().toString();
+            activeTab.selection = Math.max(0, code.getSelectionStart());
+        }
+    }
+
+    private void syncActiveTab() {
+        if (activeTab == null) {
+            return;
+        }
+        activeTab.file = currentFile;
+        activeTab.uri = currentUri;
+        activeTab.name = currentName;
+        activeTab.isPyc = isPyc;
+        activeTab.pycBytes = pycBytes;
+    }
+
+    private void openNewTab(File file, Uri uri, String name, boolean pyc,
+                            byte[] bytes, String text) {
+        saveCurrentTabState();
+        EditorTab tab = new EditorTab();
+        tab.file = file;
+        tab.uri = uri;
+        tab.name = name;
+        tab.isPyc = pyc;
+        tab.pycBytes = bytes;
+        tab.text = text;
+        tabs.add(tab);
+        switchTab(tab);
+    }
+
+    private void switchTab(EditorTab tab) {
+        if (tab == activeTab) {
+            updateTabStrip();
+            scheduleLint(250);
+            return;
+        }
+        saveCurrentTabState();
+        activeTab = tab;
+        currentFile = tab.file;
+        currentUri = tab.uri;
+        currentName = tab.name;
+        isPyc = tab.isPyc;
+        pycBytes = tab.pycBytes;
+        if (isPyc) {
+            setCodeText(L.get("pycNotice") + tab.name + L.get("pycRunHint"));
+        } else {
+            setCodeText(tab.text != null ? tab.text : "");
+            int sel = Math.max(0, Math.min(tab.selection, code.getText().length()));
+            code.setSelection(sel);
+        }
+        updateTitle();
+        updateTabStrip();
+        updateLineInfo();
+        applyHighlight();
+        updateFab();
+        scheduleLint(250);
+    }
+
+    private void closeTab(EditorTab tab) {
+        int index = tabs.indexOf(tab);
+        if (index < 0) {
+            return;
+        }
+        if (tabs.size() == 1) {
+            tab.file = null;
+            tab.uri = null;
+            tab.name = null;
+            tab.isPyc = false;
+            tab.pycBytes = null;
+            tab.text = "";
+            tab.selection = 0;
+            currentFile = null;
+            currentUri = null;
+            currentName = null;
+            isPyc = false;
+            pycBytes = null;
+            setCodeText("");
+            updateTitle();
+            updateTabStrip();
+            updateLineInfo();
+            applyHighlight();
+            updateFab();
+            scheduleLint(250);
+            return;
+        }
+        tabs.remove(index);
+        if (tab == activeTab) {
+            activeTab = null;
+            switchTab(tabs.get(Math.min(index, tabs.size() - 1)));
+        } else {
+            updateTabStrip();
+        }
+    }
+
+    private void updateTabStrip() {
+        if (tabStrip == null) {
+            return;
+        }
+        tabStrip.removeAllViews();
+        for (final EditorTab tab : tabs) {
+            boolean selected = tab == activeTab;
+            LinearLayout chip = new LinearLayout(this);
+            chip.setOrientation(LinearLayout.HORIZONTAL);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setPadding(px(12), px(8), px(4), px(8));
+            chip.setBackground(roundBg(selected ? theme.buttonBg : Color.TRANSPARENT, 8));
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> switchTab(tab));
+            TextView nameView = new TextView(this);
+            nameView.setText(tab.name != null ? tab.name : L.get("untitled"));
+            nameView.setTextSize(13);
+            nameView.setMaxLines(1);
+            nameView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            nameView.setMaxWidth(px(150));
+            nameView.setTextColor(selected ? theme.accent : theme.text);
+            if (selected) {
+                nameView.setTypeface(Typeface.DEFAULT_BOLD);
+            }
+            chip.addView(nameView);
+            TextView close = new TextView(this);
+            close.setText("×");
+            close.setTextSize(15);
+            close.setTextColor(selected ? theme.accent : theme.labelText);
+            close.setPadding(px(8), 0, px(6), 0);
+            close.setClickable(true);
+            close.setOnClickListener(v -> closeTab(tab));
+            chip.addView(close);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = px(4);
+            tabStrip.addView(chip, lp);
+        }
+    }
+
+    private void openFile() {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        File[] files = scriptsDir.listFiles((dir, name) ->
+                name.endsWith(".py") || name.endsWith(".pyc") || name.endsWith(".txt"));
+        List<File> fileList = new ArrayList<>();
+        if (files != null && files.length > 0) {
+            Arrays.sort(files, Comparator.comparing(File::getName));
+            fileList.addAll(Arrays.asList(files));
+        }
+
+        LinearLayout content = dialogContent();
+        content.addView(dialogTitle(L.get("openTitle")));
+
+        ScrollView scroll = new ScrollView(this);
+        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.55f);
+        int rows = fileList.size() + 1;
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.min(px(50) * rows, maxH)));
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (File f : fileList) {
+            boolean pyc = f.getName().endsWith(".pyc");
+            list.addView(fileRow(f, pyc, holder));
+        }
+        list.addView(menuRow(R.drawable.ic_device, L.get("openFromDevice"), () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+            pickDeviceFile();
+        }));
+        content.addView(scroll);
+        content.addView(buttonsRow(dialogButton(L.get("cancel"), theme.labelText, () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+        })));
+        holder[0] = showCustomDialog(content);
+    }
+
+    private void openInternalFile(File file) {
+        for (EditorTab tab : tabs) {
+            if (file.equals(tab.file)) {
+                switchTab(tab);
+                return;
+            }
+        }
+        if (file.getName().endsWith(".pyc")) {
+            try {
+                byte[] bytes = readBytes(new FileInputStream(file));
+                openNewTab(file, null, file.getName(), true, bytes, null);
+            } catch (Exception e) {
+                toast(L.get("cannotOpen") + e.getMessage());
+            }
+        } else {
+            openNewTab(file, null, file.getName(), false, null, readFile(file));
+        }
+    }
+
+    private void pickDeviceFile() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_OPEN);
+        } catch (Exception e) {
+            toast(L.get("cannotOpen") + e.getMessage());
+        }
+    }
+
+    private void saveFile() {
+        if (isPyc) {
+            toast(L.get("cannotSave") + currentName);
+            return;
+        }
+        if (currentUri != null) {
+            if (writeUri(currentUri, code.getText().toString())) {
+                toast(L.get("saved") + (currentName != null ? currentName : ""));
+            }
+            return;
+        }
+        if (currentFile == null) {
+            saveAs();
+            return;
+        }
+        if (writeFile(currentFile, code.getText().toString())) {
+            toast(L.get("saved") + currentFile.getName());
+        }
+    }
+
+    private void saveAs() {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("saveAsTitle")));
+
+        EditText nameBox = new EditText(this);
+        nameBox.setSingleLine(true);
+        nameBox.setTextColor(theme.text);
+        nameBox.setHintTextColor(theme.hint);
+        nameBox.setBackground(roundBg(theme.buttonBg, 8));
+        nameBox.setPadding(px(12), px(10), px(12), px(10));
+        String defaultName = currentName != null ? currentName
+                : (currentFile != null ? currentFile.getName() : "main.py");
+        nameBox.setText(defaultName);
+        nameBox.setSelection(defaultName.length());
+        layout.addView(nameBox);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        Button deviceBtn = dialogButton(L.get("saveToDevice"), theme.labelText, () -> {
+            String name = normalizeFileName(nameBox.getText().toString().trim());
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_TITLE, name);
+            try {
+                startActivityForResult(intent, REQ_SAVE);
+            } catch (Exception e) {
+                toast(L.get("cannotSave") + e.getMessage());
+            }
+        });
+        deviceBtn.setSingleLine(true);
+        deviceBtn.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams deviceLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        layout.addView(deviceBtn, deviceLp);
+
+        Button cancelBtn = dialogButton(L.get("cancel"), theme.labelText, () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+        });
+        cancelBtn.setSingleLine(true);
+        Button saveBtn = dialogButton(L.get("save"), theme.accent, () -> {
+            String raw = nameBox.getText().toString().trim();
+            if (raw.isEmpty()) {
+                return;
+            }
+            String name = normalizeFileName(raw);
+            name = name.replaceAll("[^A-Za-z0-9_.-]", "_");
+            File file = new File(scriptsDir, name);
+            if (writeFile(file, code.getText().toString())) {
+                currentFile = file;
+                currentUri = null;
+                currentName = name;
+                isPyc = false;
+                pycBytes = null;
+                syncActiveTab();
+                updateTitle();
+                updateTabStrip();
+                applyHighlight();
+                updateFab();
+                toast(L.get("saved") + file.getName());
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+            }
+        });
+        saveBtn.setSingleLine(true);
+        layout.addView(buttonsRow(cancelBtn, saveBtn));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        Uri uri = data.getData();
+        if (requestCode == REQ_FONT) {
+            try {
+                byte[] bytes = readUriBytes(uri);
+                if (bytes.length == 0) {
+                    throw new Exception("empty file");
+                }
+                File dir = new File(getFilesDir(), "fonts");
+                if (!dir.exists()) {
+                    dir.mkdirs();
+                }
+                File out = new File(dir, "custom_font");
+                try (FileOutputStream fos = new FileOutputStream(out)) {
+                    fos.write(bytes);
+                }
+                Typeface tf = Typeface.createFromFile(out);
+                if (tf == null) {
+                    throw new Exception("bad typeface");
+                }
+                prefs.edit()
+                        .putString(L.KEY_FONT, "custom")
+                        .putString(L.KEY_CUSTOM_FONT, out.getAbsolutePath())
+                        .apply();
+                applyFont();
+                if (settingsOverlay != null) {
+                    rebuildSettings();
+                }
+                toast(L.get("fontApplied"));
+            } catch (Exception e) {
+                toast(L.get("fontBad"));
+            }
+        } else if (requestCode == REQ_OPEN) {
+            try {
+                getContentResolver().takePersistableUriPermission(uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            } catch (Exception ignored) {
+            }
+            String name = queryName(uri);
+            if (name == null) {
+                name = uri.getLastPathSegment();
+            }
+            for (EditorTab tab : tabs) {
+                if (uri.equals(tab.uri)) {
+                    switchTab(tab);
+                    return;
+                }
+            }
+            if (name != null && name.endsWith(".pyc")) {
+                byte[] bytes;
+                try {
+                    bytes = readUriBytes(uri);
+                } catch (Exception e) {
+                    toast(L.get("cannotOpen") + e.getMessage());
+                    return;
+                }
+                openNewTab(null, uri, name, true, bytes, null);
+            } else {
+                String text;
+                try {
+                    text = new String(readUriBytes(uri), StandardCharsets.UTF_8);
+                } catch (Exception e) {
+                    toast(L.get("cannotOpen") + e.getMessage());
+                    return;
+                }
+                openNewTab(null, uri, name, false, null, text);
+            }
+        } else if (requestCode == REQ_PYVER) {
+            final Uri archiveUri = uri;
+            toast(L.get("pyArchiveUnpacking"));
+            new Thread(() -> {
+                File tmp = new File(getCacheDir(), "pyver_archive.tmp");
+                try {
+                    copyUriToFile(archiveUri, tmp);
+                    File dir = new File(getFilesDir(), "pyver");
+                    deleteRecursively(dir);
+                    dir.mkdirs();
+                    int count;
+                    try {
+                        count = Integer.parseInt(String.valueOf(Python.getInstance()
+                                .getModule("pyide_runner")
+                                .callAttr("extract_archive_file", tmp.getAbsolutePath(),
+                                        dir.getAbsolutePath())));
+                    } catch (Throwable err) {
+                        throw new Exception(String.valueOf(err.getMessage()));
+                    }
+                    if (count <= 0) {
+                        throw new Exception("empty archive");
+                    }
+                    String archiveName = queryName(archiveUri);
+                    if (archiveName == null) {
+                        archiveName = archiveUri.getLastPathSegment();
+                    }
+                    final String finalName = archiveName;
+                    String archiveVer = archiveVersion(dir);
+                    if (archiveVer.isEmpty()) {
+                        archiveVer = versionFromName(finalName);
+                    }
+                    final String finalVer = archiveVer;
+                    runOnUiThread(() -> {
+                        prefs.edit().putString(L.KEY_PYARCHIVE_NAME, finalName)
+                                .putString(L.KEY_PYARCHIVE_VERSION, finalVer).apply();
+                        if (settingsOverlay != null) {
+                            rebuildSettings();
+                        }
+                        toast(L.get("pyArchiveApplied"));
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> toast(L.get("pyArchiveBad")));
+                } finally {
+                    tmp.delete();
+                }
+            }, "pyide-pyver").start();
+        } else if (requestCode == REQ_SAVE) {
+            if (writeUri(uri, code.getText().toString())) {
+                currentUri = uri;
+                currentFile = null;
+                currentName = queryName(uri);
+                isPyc = false;
+                pycBytes = null;
+                syncActiveTab();
+                updateTitle();
+                updateTabStrip();
+                toast(L.get("saved") + (currentName != null ? currentName : ""));
+            }
+        }
+    }
+
+    private String queryName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    return cursor.getString(index);
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private byte[] readUriBytes(Uri uri) throws Exception {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new Exception("stream is null");
+            }
+            return readBytes(in);
+        }
+    }
+
+    private byte[] readBytes(InputStream in) throws Exception {
+        try (InputStream stream = in) {
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int read;
+            while ((read = stream.read(chunk)) != -1) {
+                buffer.write(chunk, 0, read);
+            }
+            return buffer.toByteArray();
+        }
+    }
+
+    private boolean writeUri(Uri uri, String text) {
+        try (OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+            if (out == null) {
+                throw new Exception("stream is null");
+            }
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+            return true;
+        } catch (Exception e) {
+            toast(L.get("cannotSave") + e.getMessage());
+            return false;
+        }
+    }
+
+    // ---- Settings (fullscreen with tabs and search) ----
+
+    private void showSettings() {
+        if (settingsOverlay != null) {
+            return;
+        }
+        dismissCompletion();
+        final LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setBackgroundColor(theme.bg);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(px(16));
+        overlay.setPadding(0, insetTop, 0, insetBottom);
+        settingsOverlay = overlay;
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setBackgroundColor(theme.toolbar);
+        header.setPadding(px(8), px(6), px(8), px(10));
+        settingsHeader = header;
+
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        ImageButton back = new ImageButton(this);
+        back.setImageResource(R.drawable.ic_back);
+        back.setBackgroundColor(Color.TRANSPARENT);
+        back.setColorFilter(theme.text);
+        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        back.setOnClickListener(v -> closeSettings());
+        settingsBackView = back;
+        top.addView(back, new LinearLayout.LayoutParams(px(44), px(44)));
+        TextView title = new TextView(this);
+        title.setText(L.get("settingsTitle"));
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(theme.text);
+        title.setPadding(px(8), 0, 0, 0);
+        top.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        settingsTitleView = title;
+        header.addView(top);
+
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setHint(L.get("searchSettings"));
+        search.setTextColor(theme.text);
+        search.setHintTextColor(theme.hint);
+        search.setBackground(roundBg(theme.buttonBg, 10));
+        search.setPadding(px(12), px(9), px(12), px(9));
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        search.setText(settingsQuery);
+        search.setSelection(search.getText().length());
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                settingsQuery = s.toString();
+                rebuildSettings();
+            }
+        });
+        settingsSearch = search;
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = px(8);
+        header.addView(search, slp);
+        overlay.addView(header);
+
+        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
+        tabsScroll.setHorizontalScrollBarEnabled(false);
+        tabsScroll.setBackgroundColor(theme.panel);
+        settingsTabsRow = new LinearLayout(this);
+        settingsTabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        settingsTabsRow.setPadding(px(8), px(8), px(8), px(8));
+        tabsScroll.addView(settingsTabsRow);
+        settingsTabsScroll = tabsScroll;
+        overlay.addView(tabsScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(theme.bg);
+        settingsScroll = scroll;
+        settingsBody = new LinearLayout(this);
+        settingsBody.setOrientation(LinearLayout.VERTICAL);
+        settingsBody.setPadding(px(12), px(8), px(12), px(24));
+        scroll.addView(settingsBody);
+        overlay.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        rebuildSettings();
+    }
+
+    private void closeSettings() {
+        if (settingsOverlay == null) {
+            return;
+        }
+        View view = settingsOverlay;
+        settingsOverlay = null;
+        settingsHeader = null;
+        settingsTitleView = null;
+        settingsBackView = null;
+        settingsSearch = null;
+        settingsTabsRow = null;
+        settingsTabsScroll = null;
+        settingsBody = null;
+        settingsScroll = null;
+        root.removeView(view);
+        applyFont();
+        updateTitle();
+        updateFab();
+    }
+
+    private void applySettingsThemeColors() {
+        if (settingsOverlay == null) {
+            return;
+        }
+        settingsOverlay.setBackgroundColor(theme.bg);
+        settingsHeader.setBackgroundColor(theme.toolbar);
+        settingsTitleView.setTextColor(theme.text);
+        if (settingsBackView != null) {
+            settingsBackView.setColorFilter(theme.text);
+        }
+        settingsTitleView.setText(L.get("settingsTitle"));
+        settingsSearch.setTextColor(theme.text);
+        settingsSearch.setHintTextColor(theme.hint);
+        settingsSearch.setHint(L.get("searchSettings"));
+        settingsSearch.setBackground(roundBg(theme.buttonBg, 10));
+        settingsTabsScroll.setBackgroundColor(theme.panel);
+        if (settingsScroll != null) {
+            settingsScroll.setBackgroundColor(theme.bg);
+        }
+    }
+
+    private void rebuildSettings() {
+        if (settingsOverlay == null) {
+            return;
+        }
+        applySettingsThemeColors();
+        String query = settingsQuery == null ? "" : settingsQuery.trim().toLowerCase();
+        boolean searching = !query.isEmpty();
+        settingsTabsScroll.setVisibility(searching ? View.GONE : View.VISIBLE);
+
+        settingsTabsRow.removeAllViews();
+        String[] tabKeys = {"general", "appearance", "editor", "run"};
+        String[] tabNames = {L.get("tabGeneral"), L.get("tabAppearance"),
+                L.get("tabEditor"), L.get("tabRun")};
+        int[] tabIcons = {R.drawable.ic_settings, R.drawable.ic_font,
+                R.drawable.ic_python, R.drawable.ic_terminal};
+        for (int i = 0; i < tabKeys.length; i++) {
+            final String key = tabKeys[i];
+            boolean selected = key.equals(settingsTab);
+            TextView chip = new TextView(this);
+            chip.setText(tabNames[i]);
+            chip.setTextSize(14);
+            chip.setGravity(Gravity.CENTER_VERTICAL);
+            chip.setPadding(px(12), px(8), px(12), px(8));
+            Drawable icon = getDrawable(tabIcons[i]).mutate();
+            icon.setTint(selected ? theme.accent : theme.text);
+            chip.setCompoundDrawablesWithIntrinsicBounds(icon, null, null, null);
+            chip.setCompoundDrawablePadding(px(6));
+            chip.setTextColor(selected ? theme.accent : theme.text);
+            chip.setBackground(roundBg(selected ? theme.buttonBg : Color.TRANSPARENT, 18));
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> {
+                settingsTab = key;
+                if (!settingsQuery.isEmpty()) {
+                    settingsQuery = "";
+                    settingsSearch.setText("");
+                } else {
+                    rebuildSettings();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = px(6);
+            settingsTabsRow.addView(chip, lp);
+        }
+
+        settingsBody.removeAllViews();
+        List<SettingSpec> all = new ArrayList<>();
+        all.add(new SettingSpec("general", L.get("tabGeneral"), L.get("language"),
+                "language язык locale english русский en ru", buildLanguageControl()));
+        all.add(new SettingSpec("general", L.get("tabGeneral"), L.get("showToasts"),
+                "toast toasts уведомления всплывающие сообщения",
+                buildCheckSetting(L.get("showToasts"), L.KEY_TOASTS, true)));
+        all.add(new SettingSpec("general", L.get("tabGeneral"), L.get("menuItems"),
+                "menu three dot items пункты меню три точки справка",
+                settingBox(L.get("menuItems"), buildMenuToggleControl())));
+        all.add(new SettingSpec("appearance", L.get("tabAppearance"), L.get("theme"),
+                "theme тема dark light monokai dracula amoled тёмная светлая",
+                buildThemeControl()));
+        all.add(new SettingSpec("appearance", L.get("tabAppearance"), L.get("font"),
+                "font шрифт ttf otf jetbrains source code hasklig nerd cascadia fira plex ubuntu monocraft",
+                buildFontControl()));
+        if ("custom".equals(prefs.getString(L.KEY_FONT, "system"))) {
+            all.add(new SettingSpec("appearance", L.get("tabAppearance"),
+                    L.get("pickFont"), "custom font свой шрифт файл выбрать pick",
+                    buildCustomFontControl()));
+        }
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("fontSize"),
+                "font size шрифт размер кегль", buildFontSizeControl()));
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("lineNumbers"),
+                "line numbers номера строк нумерация",
+                buildCheckSetting(L.get("lineNumbers"), L.KEY_LINE_NUMBERS, true)));
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("lineNumbersPos"),
+                "line numbers position номера строк расположение слева справа left right",
+                buildLinePosControl()));
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("autocomplete"),
+                "autocomplete автодополнение подсказки",
+                buildCheckSetting(L.get("autocomplete"), L.KEY_AUTOCOMPLETE, true)));
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("autoPairs"),
+                "auto pairs brackets quotes скобки кавычки автозакрытие",
+                buildCheckSetting(L.get("autoPairs"), L.KEY_AUTO_PAIRS, true)));
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("lintAuto"),
+                "lint linter pyflakes линтер проверка код code automatically",
+                buildCheckSetting(L.get("lintAuto"), L.KEY_LINT_AUTO, true)));
+        all.add(new SettingSpec("run", L.get("tabRun"), L.get("autosave"),
+                "autosave автосохранение save сохранить запуск run",
+                buildCheckSetting(L.get("autosave"), L.KEY_AUTOSAVE, true)));
+        all.add(new SettingSpec("run", L.get("tabRun"), L.get("backgroundRun"),
+                "background background run фон работать в фоне minimize свернуть",
+                buildCheckSetting(L.get("backgroundRun"), L.KEY_BACKGROUND_RUN, false)));
+        all.add(new SettingSpec("run", L.get("tabRun"), L.get("pyArchive"),
+                "python version archive архив версии python tar.gz",
+                buildPyArchiveControl()));
+        all.add(new SettingSpec("run", L.get("tabRun"), L.get("checkPipUpdates"),
+                "pip update upgrade обновления обновить проверить pip",
+                buildPipUpdateControl()));
+
+        String lastSection = "";
+        boolean any = false;
+        for (SettingSpec spec : all) {
+            if (searching) {
+                String hay = (spec.sectionTitle + " " + spec.title + " " + spec.keywords)
+                        .toLowerCase();
+                if (!hay.contains(query)) {
+                    continue;
+                }
+            } else if (!spec.sectionKey.equals(settingsTab)) {
+                continue;
+            }
+            any = true;
+            if (!spec.sectionKey.equals(lastSection)) {
+                lastSection = spec.sectionKey;
+                settingsBody.addView(sectionLabel(spec.sectionTitle));
+            }
+            settingsBody.addView(spec.view);
+        }
+        if (!any) {
+            TextView empty = new TextView(this);
+            empty.setText(L.get("noResults"));
+            empty.setTextSize(15);
+            empty.setTextColor(theme.labelText);
+            empty.setPadding(px(4), px(24), px(4), px(4));
+            settingsBody.addView(empty);
+        }
+    }
+
+    private LinearLayout settingBox(String title, View control) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, px(4), 0, px(8));
+        TextView label = new TextView(this);
+        label.setText(title);
+        label.setTextSize(14);
+        label.setTextColor(theme.labelText);
+        label.setPadding(0, 0, 0, px(2));
+        box.addView(label);
+        box.addView(control);
+        return box;
+    }
+
+    private View buildLanguageControl() {
+        String current = prefs.getString(L.KEY_LANG, L.defaultLang());
+        RadioGroup group = new RadioGroup(this);
+        String[] keys = {"en", "ru"};
+        String[] names = {L.get("langEn"), L.get("langRu")};
+        RadioButton[] buttons = new RadioButton[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            buttons[i] = radioButton(names[i], keys[i].equals(current), group);
+            buttons[i].setTag(keys[i]);
+        }
+        group.setOnCheckedChangeListener((g, id) -> {
+            for (RadioButton rb : buttons) {
+                if (rb.getId() == id) {
+                    String value = String.valueOf(rb.getTag());
+                    if (!value.equals(prefs.getString(L.KEY_LANG, L.defaultLang()))) {
+                        prefs.edit().putString(L.KEY_LANG, value).apply();
+                        L.setLang(value);
+                        applyLanguage();
+                    }
+                }
+            }
+            rebuildSettings();
+        });
+        return settingBox(L.get("language"), group);
+    }
+
+    private View buildThemeControl() {
+        RadioGroup group = new RadioGroup(this);
+        String[] keys = {"dark", "light", "monokai", "dracula", "amoled"};
+        String[] names = {L.get("themeDark"), L.get("themeLight"),
+                L.get("themeMonokai"), L.get("themeDracula"), L.get("themeAmoled")};
+        RadioButton[] buttons = new RadioButton[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            buttons[i] = radioButton(names[i], keys[i].equals(theme.key), group);
+            buttons[i].setTag(keys[i]);
+        }
+        group.setOnCheckedChangeListener((g, id) -> {
+            for (RadioButton rb : buttons) {
+                if (rb.getId() == id) {
+                    String value = String.valueOf(rb.getTag());
+                    prefs.edit().putString(L.KEY_THEME, value).apply();
+                    theme = Theme.byKey(value);
+                    applyTheme();
+                }
+            }
+            rebuildSettings();
+        });
+        return settingBox(L.get("theme"), group);
+    }
+
+    private View buildFontControl() {
+        String current = prefs.getString(L.KEY_FONT, "system");
+        RadioGroup group = new RadioGroup(this);
+        String[] keys = {"system", "jetbrains", "sourcecode",
+                "jetbrains_nerd", "hasklig_nerd", "cascadia", "fira", "plex",
+                "ubuntu", "monocraft", "custom"};
+        String[] names = {L.get("fontSystem"), L.get("fontJetBrains"),
+                L.get("fontSourceCode"), L.get("fontJetBrainsNerd"),
+                L.get("fontHaskligNerd"), L.get("fontCascadia"),
+                L.get("fontFira"), L.get("fontIbmPlex"),
+                L.get("fontUbuntuMono"), L.get("fontMonocraft"),
+                L.get("fontCustom")};
+        RadioButton[] buttons = new RadioButton[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            buttons[i] = radioButton(names[i], keys[i].equals(current), group);
+            buttons[i].setTag(keys[i]);
+        }
+        group.setOnCheckedChangeListener((g, id) -> {
+            for (RadioButton rb : buttons) {
+                if (rb.getId() == id) {
+                    String value = String.valueOf(rb.getTag());
+                    prefs.edit().putString(L.KEY_FONT, value).apply();
+                    applyFont();
+                }
+            }
+            rebuildSettings();
+        });
+        return settingBox(L.get("font"), group);
+    }
+
+    private View buildCustomFontControl() {
+        String path = prefs.getString(L.KEY_CUSTOM_FONT, null);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        if (path != null) {
+            TextView info = new TextView(this);
+            info.setText(L.get("fontCustomCurrent") + new File(path).getName());
+            info.setTextSize(13);
+            info.setTextColor(theme.labelText);
+            info.setPadding(0, 0, 0, px(6));
+            box.addView(info);
+        }
+        Button pick = dialogButton(L.get("pickFont"), theme.accent, this::pickCustomFont);
+        box.addView(pick);
+        return settingBox(L.get("pickFont"), box);
+    }
+
+    private View buildFontSizeControl() {
+        int current = fontSize();
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, px(4), 0, px(8));
+        final TextView value = new TextView(this);
+        value.setText(L.get("fontSize") + ": " + current);
+        value.setTextSize(15);
+        value.setTextColor(theme.text);
+        box.addView(value);
+        SeekBar bar = new SeekBar(this);
+        bar.setMax(36 - 8);
+        bar.setProgress(current - 8);
+        bar.setProgressTintList(ColorStateList.valueOf(theme.accent));
+        bar.setThumbTintList(ColorStateList.valueOf(theme.accent));
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                int size = 8 + progress;
+                value.setText(L.get("fontSize") + ": " + size);
+                if (fromUser) {
+                    prefs.edit().putInt(L.KEY_FONT_SIZE, size).apply();
+                    applyFontSize();
+                }
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar seekBar) {
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar seekBar) {
+            }
+        });
+        box.addView(bar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return box;
+    }
+
+    private View buildCheckSetting(String title, String key, boolean defValue) {
+        CheckBox box = new CheckBox(this);
+        box.setText(title);
+        box.setTextSize(15);
+        box.setTextColor(theme.text);
+        box.setButtonTintList(ColorStateList.valueOf(theme.accent));
+        box.setChecked(prefs.getBoolean(key, defValue));
+        box.setPadding(px(4), px(8), px(4), px(8));
+        box.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            prefs.edit().putBoolean(key, isChecked).apply();
+            if (L.KEY_AUTOCOMPLETE.equals(key) && !isChecked) {
+                dismissCompletion();
+            }
+            if (L.KEY_LINE_NUMBERS.equals(key)) {
+                applyLineNumbers();
+            }
+            if (L.KEY_LINT_AUTO.equals(key)) {
+                if (isChecked) {
+                    scheduleLint(200);
+                } else {
+                    lintHandler.removeCallbacks(lintTask);
+                    lintGeneration++;
+                    lintResult = "";
+                    updateLintStatusUi();
+                }
+            }
+            if (L.KEY_BACKGROUND_RUN.equals(key)) {
+                if (isChecked && running) {
+                    ensureNotificationPermission();
+                    RunService.start(MainActivity.this);
+                } else if (!isChecked) {
+                    RunService.stop(MainActivity.this);
+                }
+            }
+        });
+        return box;
+    }
+
+    // ---- File delete ----
+
+    private View fileRow(final File f, boolean pyc, final AlertDialog[] holder) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView name = menuRow(pyc ? R.drawable.ic_binary : R.drawable.ic_file,
+                f.getName(), () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    openInternalFile(f);
+                });
+        row.addView(name, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView del = new TextView(this);
+        del.setText("✕");
+        del.setTextSize(18);
+        del.setTextColor(theme.labelText);
+        del.setPadding(px(12), px(10), px(12), px(10));
+        del.setBackgroundResource(R.drawable.row_bg);
+        del.setClickable(true);
+        del.setContentDescription(L.get("deleteFile"));
+        del.setOnClickListener(v -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+            confirmDeleteFile(f);
+        });
+        row.addView(del);
+        return row;
+    }
+
+    private void confirmDeleteFile(final File f) {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("deleteFileTitle")));
+        TextView msg = new TextView(this);
+        msg.setText(f.getName());
+        msg.setTextSize(15);
+        msg.setTextColor(theme.text);
+        msg.setPadding(0, 0, 0, px(6));
+        layout.addView(msg);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(
+                dialogButton(L.get("cancel"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }),
+                dialogButton(L.get("deleteFile"), 0xFFE53935, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    deleteInternalFile(f);
+                })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void deleteInternalFile(File f) {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        for (EditorTab tab : new ArrayList<>(tabs)) {
+            if (f.equals(tab.file)) {
+                closeTab(tab);
+                break;
+            }
+        }
+        if (f.exists() && !f.delete()) {
+            toast(L.get("deleteFailed") + f.getName());
+            return;
+        }
+        toast(L.get("deleted") + f.getName());
+        updateFab();
+        updateLineInfo();
+    }
+
+    // ---- Find and replace ----
+
+    private View buildMenuToggleControl() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(0, px(2), 0, px(4));
+        for (final String key : MENU_ITEM_KEYS) {
+            CheckBox cb = new CheckBox(this);
+            cb.setText(L.get(key));
+            cb.setTextSize(15);
+            cb.setTextColor(theme.text);
+            cb.setButtonTintList(ColorStateList.valueOf(theme.accent));
+            cb.setPadding(px(4), px(2), px(4), px(2));
+            cb.setChecked(menuItemEnabled(key));
+            cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!isChecked) {
+                    boolean anyOther = false;
+                    for (String other : MENU_ITEM_KEYS) {
+                        if (!other.equals(key) && menuItemEnabled(other)) {
+                            anyOther = true;
+                            break;
+                        }
+                    }
+                    if (!anyOther) {
+                        buttonView.setChecked(true);
+                        toast(L.get("menuMinOne"));
+                        return;
+                    }
+                }
+                setMenuItemEnabled(key, isChecked);
+            });
+            box.addView(cb);
+        }
+        return box;
+    }
+
+    private EditText styledInput(String hint, String value) {
+        EditText box = new EditText(this);
+        box.setSingleLine(true);
+        box.setTextColor(theme.text);
+        box.setHintTextColor(theme.hint);
+        box.setBackground(roundBg(theme.buttonBg, 8));
+        box.setPadding(px(12), px(10), px(12), px(10));
+        box.setHint(hint);
+        if (value != null) {
+            box.setText(value);
+            box.setSelection(value.length());
+        }
+        return box;
+    }
+
+    private void showFindReplace() {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("findReplace")));
+        final EditText findBox = styledInput(L.get("find"), null);
+        layout.addView(findBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final EditText replaceBox = styledInput(L.get("replaceWith"), null);
+        LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rlp.topMargin = px(8);
+        layout.addView(replaceBox, rlp);
+        final CheckBox caseBox = new CheckBox(this);
+        caseBox.setText(L.get("caseSensitive"));
+        caseBox.setTextSize(14);
+        caseBox.setTextColor(theme.text);
+        caseBox.setButtonTintList(ColorStateList.valueOf(theme.accent));
+        caseBox.setPadding(px(4), px(6), px(4), px(2));
+        layout.addView(caseBox);
+
+        final Runnable[] doFindRef = new Runnable[1];
+        final AlertDialog[] holder = new AlertDialog[1];
+        doFindRef[0] = () -> {
+            Editable text = code.getText();
+            String query = findBox.getText().toString();
+            if (text == null || query.isEmpty()) {
+                return;
+            }
+            String hay = text.toString();
+            String cmpHay = caseBox.isChecked() ? hay : hay.toLowerCase(Locale.ROOT);
+            String cmpNeedle = caseBox.isChecked() ? query : query.toLowerCase(Locale.ROOT);
+            int selStart = Math.max(0, code.getSelectionStart());
+            int selEnd = Math.max(0, code.getSelectionEnd());
+            int from = selEnd > selStart ? selEnd : selStart;
+            int index = cmpHay.indexOf(cmpNeedle, from);
+            if (index < 0 && from > 0) {
+                index = cmpHay.indexOf(cmpNeedle, 0);
+            }
+            if (index < 0) {
+                toast(L.get("notFound"));
+                return;
+            }
+            code.requestFocus();
+            code.setSelection(index, index + query.length());
+            if (code.getLayout() != null) {
+                int line = code.getLayout().getLineForOffset(index);
+                int y = code.getLayout().getLineTop(line);
+                code.scrollTo(0, Math.max(0, y - code.getHeight() / 3));
+            }
+        };
+        final Runnable replaceOne = () -> {
+            Editable editable = code.getText();
+            String query = findBox.getText().toString();
+            if (editable == null || query.isEmpty()) {
+                return;
+            }
+            int start = code.getSelectionStart();
+            int end = code.getSelectionEnd();
+            if (start < 0 || end < 0 || start == end) {
+                doFindRef[0].run();
+                return;
+            }
+            if (start > end) {
+                int tmp = start;
+                start = end;
+                end = tmp;
+            }
+            String selected = editable.subSequence(start, end).toString();
+            boolean same = caseBox.isChecked() ? selected.equals(query)
+                    : selected.equalsIgnoreCase(query);
+            if (!same) {
+                doFindRef[0].run();
+                return;
+            }
+            String replacement = replaceBox.getText().toString();
+            programmaticEdit = true;
+            try {
+                editable.replace(start, end, replacement);
+                code.setSelection(Math.min(start + replacement.length(), editable.length()));
+            } finally {
+                programmaticEdit = false;
+            }
+            doFindRef[0].run();
+        };
+        final Runnable replaceAll = () -> {
+            Editable editable = code.getText();
+            String query = findBox.getText().toString();
+            if (editable == null || query.isEmpty()) {
+                return;
+            }
+            String hay = editable.toString();
+            boolean cs = caseBox.isChecked();
+            String cmpHay = cs ? hay : hay.toLowerCase(Locale.ROOT);
+            String cmpNeedle = cs ? query : query.toLowerCase(Locale.ROOT);
+            String replacement = replaceBox.getText().toString();
+            StringBuilder sb = new StringBuilder();
+            int pos = 0;
+            int count = 0;
+            while (true) {
+                int idx = cmpHay.indexOf(cmpNeedle, pos);
+                if (idx < 0) {
+                    break;
+                }
+                sb.append(hay, pos, idx).append(replacement);
+                pos = idx + cmpNeedle.length();
+                count++;
+            }
+            sb.append(hay.substring(pos));
+            if (count == 0) {
+                toast(L.get("notFound"));
+                return;
+            }
+            programmaticEdit = true;
+            try {
+                editable.replace(0, editable.length(), sb.toString());
+            } finally {
+                programmaticEdit = false;
+            }
+            toast(L.get("replacedN") + count);
+        };
+        layout.addView(buttonsRow(
+                dialogButton(L.get("replace"), theme.accent, replaceOne),
+                dialogButton(L.get("replaceAll"), theme.accent, replaceAll)));
+        layout.addView(buttonsRow(
+                dialogButton(L.get("cancel"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }),
+                dialogButton(L.get("find"), theme.accent, doFindRef[0])));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    // ---- Help ----
+
+    private void showHelp() {
+        if (helpOverlay != null) {
+            return;
+        }
+        dismissCompletion();
+        final LinearLayout overlay = new LinearLayout(this);
+        overlay.setOrientation(LinearLayout.VERTICAL);
+        overlay.setBackgroundColor(theme.bg);
+        overlay.setClickable(true);
+        overlay.setFocusable(true);
+        overlay.setElevation(px(16));
+        overlay.setPadding(0, insetTop, 0, insetBottom);
+        helpOverlay = overlay;
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setBackgroundColor(theme.toolbar);
+        header.setPadding(px(8), px(6), px(8), px(6));
+        ImageButton back = new ImageButton(this);
+        back.setImageResource(R.drawable.ic_back);
+        back.setBackgroundColor(Color.TRANSPARENT);
+        back.setColorFilter(theme.text);
+        back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        back.setOnClickListener(v -> closeHelp());
+        header.addView(back, new LinearLayout.LayoutParams(px(44), px(44)));
+        TextView title = new TextView(this);
+        title.setText(L.get("helpTitle"));
+        title.setTextSize(20);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(theme.text);
+        title.setPadding(px(8), 0, 0, 0);
+        header.addView(title, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        overlay.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        HorizontalScrollView tabsScroll = new HorizontalScrollView(this);
+        tabsScroll.setHorizontalScrollBarEnabled(false);
+        tabsScroll.setBackgroundColor(theme.panel);
+        helpTabsRow = new LinearLayout(this);
+        helpTabsRow.setOrientation(LinearLayout.HORIZONTAL);
+        helpTabsRow.setPadding(px(8), px(8), px(8), px(8));
+        tabsScroll.addView(helpTabsRow);
+        helpTabsScroll = tabsScroll;
+        overlay.addView(tabsScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(theme.bg);
+        helpScroll = scroll;
+        helpBody = new LinearLayout(this);
+        helpBody.setOrientation(LinearLayout.VERTICAL);
+        helpBody.setPadding(px(16), px(12), px(16), px(28));
+        scroll.addView(helpBody);
+        overlay.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        root.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        rebuildHelp();
+    }
+
+    private void closeHelp() {
+        if (helpOverlay == null) {
+            return;
+        }
+        View view = helpOverlay;
+        helpOverlay = null;
+        helpBody = null;
+        helpTabsRow = null;
+        helpTabsScroll = null;
+        helpScroll = null;
+        root.removeView(view);
+    }
+
+    private void rebuildHelp() {
+        if (helpOverlay == null) {
+            return;
+        }
+        String[] keys = {"basics", "files", "editor", "menu", "modes", "pip",
+                "settings", "background"};
+        String[] names = {L.get("helpSecBasics"), L.get("helpSecFiles"),
+                L.get("helpSecEditor"), L.get("helpSecMenu"), L.get("helpSecModes"),
+                L.get("helpSecPip"), L.get("helpSecSettings"), L.get("helpSecBackground")};
+        String[] bodies = {L.get("helpBasics"), L.get("helpFiles"), L.get("helpEditor"),
+                L.get("helpMenu"), L.get("helpModes"), L.get("helpPip"),
+                L.get("helpSettings"), L.get("helpBackground")};
+        helpTabsRow.removeAllViews();
+        int selectedIndex = 0;
+        for (int i = 0; i < keys.length; i++) {
+            final String key = keys[i];
+            boolean selected = key.equals(helpTab);
+            if (selected) {
+                selectedIndex = i;
+            }
+            TextView chip = new TextView(this);
+            chip.setText(names[i]);
+            chip.setTextSize(14);
+            chip.setPadding(px(12), px(8), px(12), px(8));
+            chip.setTextColor(selected ? theme.accent : theme.text);
+            chip.setBackground(roundBg(selected ? theme.buttonBg : Color.TRANSPARENT, 18));
+            chip.setClickable(true);
+            chip.setOnClickListener(v -> {
+                helpTab = key;
+                rebuildHelp();
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.rightMargin = px(6);
+            helpTabsRow.addView(chip, lp);
+        }
+        helpBody.removeAllViews();
+        TextView text = new TextView(this);
+        text.setText(bodies[selectedIndex]);
+        text.setTextSize(15);
+        text.setTextColor(theme.text);
+        text.setLineSpacing(px(3), 1f);
+        helpBody.addView(text);
+        helpScroll.scrollTo(0, 0);
+    }
+
+    // ---- Linter and formatter ----
+
+    private void scheduleLint(long delay) {
+        lintHandler.removeCallbacks(lintTask);
+        if (!prefs.getBoolean(L.KEY_LINT_AUTO, true)) {
+            return;
+        }
+        if (mode != MODE_CODE || isPyc || isPlainFile()) {
+            return;
+        }
+        lintHandler.postDelayed(lintTask, delay);
+    }
+
+    private void updateLintVisibility() {
+        boolean editorVisible = mode == MODE_CODE && !showOutput;
+        boolean show = editorVisible && !isPyc && !isPlainFile()
+                && prefs.getBoolean(L.KEY_LINT_AUTO, true);
+        lintStatus.setVisibility(show ? View.VISIBLE : View.GONE);
+    }
+
+    private void runLintNow() {
+        if (!prefs.getBoolean(L.KEY_LINT_AUTO, true)
+                || mode != MODE_CODE || isPyc || isPlainFile()) {
+            updateLintVisibility();
+            return;
+        }
+        final String source = code.getText().toString();
+        final String name = currentName != null ? currentName : "untitled.py";
+        final int generation = ++lintGeneration;
+        if (source.trim().isEmpty()) {
+            lintResult = "";
+            updateLintStatusUi();
+            return;
+        }
+        new Thread(() -> {
+            String result;
+            try {
+                result = String.valueOf(Python.getInstance().getModule("pyide_runner")
+                        .callAttr("lint_code", source, name));
+            } catch (Throwable err) {
+                result = L.get("lintFailed") + err.getMessage();
+            }
+            final String textResult = result == null || "null".equals(result) ? "" : result;
+            runOnUiThread(() -> {
+                if (generation != lintGeneration) {
+                    return;
+                }
+                lintResult = textResult;
+                updateLintStatusUi();
+            });
+        }, "pyide-lint").start();
+    }
+
+    private void updateLintStatusUi() {
+        updateLintVisibility();
+        if (lintStatus.getVisibility() != View.VISIBLE) {
+            return;
+        }
+        if (lintResult == null || lintResult.isEmpty()) {
+            lintStatus.setText(L.get("lintStatusOk"));
+            lintStatus.setTextColor(theme.labelText);
+            return;
+        }
+        int count = 0;
+        for (String line : lintResult.split("\n")) {
+            if (!line.isEmpty() && !line.startsWith(" ")) {
+                count++;
+            }
+        }
+        lintStatus.setText(L.get("lintShort") + " " + count + " — " + L.get("lintTap"));
+        lintStatus.setTextColor(0xFFFFB74D);
+    }
+
+    private void showLintResult(String result) {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("lintTitle")));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.45f)));
+        TextView textView = new TextView(this);
+        textView.setText(result.isEmpty() ? L.get("lintOk") : result);
+        textView.setTextSize(13);
+        textView.setTypeface(Typeface.MONOSPACE);
+        textView.setTextColor(theme.text);
+        textView.setPadding(px(4), px(4), px(4), px(4));
+        scroll.addView(textView);
+        layout.addView(scroll);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(dialogButton(L.get("close"), theme.accent, () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+        })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void formatCode() {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        if (isPyc || isPlainFile()) {
+            return;
+        }
+        final String source = code.getText().toString();
+        new Thread(() -> {
+            try {
+                String formatted = String.valueOf(Python.getInstance().getModule("pyide_runner")
+                        .callAttr("format_code", source));
+                if (formatted == null || "null".equals(formatted)) {
+                    return;
+                }
+                final String result = formatted;
+                runOnUiThread(() -> {
+                    int sel = Math.max(0, code.getSelectionStart());
+                    setCodeText(result);
+                    int len = code.getText().length();
+                    code.setSelection(Math.min(sel, len));
+                    saveCurrentTabState();
+                    highlightHandler.removeCallbacks(highlightTask);
+                    highlightHandler.postDelayed(highlightTask, 160);
+                    scheduleLint(400);
+                    toast(L.get("formatted"));
+                });
+            } catch (Throwable err) {
+                final String msg = String.valueOf(err.getMessage());
+                runOnUiThread(() -> toast(L.get("formatFailed") + msg));
+            }
+        }, "pyide-format").start();
+    }
+
+    // ---- Line number position and Python archive settings ----
+
+    private View buildLinePosControl() {
+        String current = prefs.getString(L.KEY_LINE_NUM_POS, "left");
+        RadioGroup group = new RadioGroup(this);
+        String[] keys = {"left", "right"};
+        String[] names = {L.get("linePosLeft"), L.get("linePosRight")};
+        RadioButton[] buttons = new RadioButton[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            buttons[i] = radioButton(names[i], keys[i].equals(current), group);
+            buttons[i].setTag(keys[i]);
+        }
+        group.setOnCheckedChangeListener((g, id) -> {
+            for (RadioButton rb : buttons) {
+                if (rb.getId() == id) {
+                    prefs.edit().putString(L.KEY_LINE_NUM_POS,
+                            String.valueOf(rb.getTag())).apply();
+                    applyLineNumbers();
+                }
+            }
+        });
+        return settingBox(L.get("lineNumbersPos"), group);
+    }
+
+    private View buildPipUpdateControl() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        Button check = dialogButton(L.get("checkPipUpdates"), theme.accent,
+                this::checkPipUpdates);
+        check.setSingleLine(true);
+        box.addView(check, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return settingBox(L.get("checkPipUpdates"), box);
+    }
+
+    private void checkPipUpdates() {
+        toast(L.get("pipChecking"));
+        new Thread(() -> {
+            String res;
+            try {
+                res = String.valueOf(Python.getInstance().getModule("pyide_terminal")
+                        .callAttr("check_pip_update"));
+            } catch (Throwable err) {
+                res = "error:" + err.getMessage();
+            }
+            final String result = res == null ? "" : res;
+            runOnUiThread(() -> handlePipUpdateResult(result));
+        }, "pyide-pipcheck").start();
+    }
+
+    private void handlePipUpdateResult(String result) {
+        if (result.startsWith("error:")) {
+            toast(L.get("pipCheckFailed") + result.substring("error:".length()));
+            return;
+        }
+        String[] parts = result.split("\n");
+        if (parts.length < 2) {
+            toast(L.get("pipCheckFailed") + result);
+            return;
+        }
+        String current = parts[0].trim();
+        String latest = parts[1].trim();
+        boolean newer = parts.length > 2 && "1".equals(parts[2].trim());
+        if (!newer) {
+            toast(L.get("pipUpToDate") + " (" + current + ")");
+            return;
+        }
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("pipUpdateTitle")));
+        TextView msg = new TextView(this);
+        msg.setText(String.format(L.get("pipUpdateQuestion"), current, latest));
+        msg.setTextSize(15);
+        msg.setTextColor(theme.text);
+        msg.setPadding(0, 0, 0, px(6));
+        layout.addView(msg);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(
+                dialogButton(L.get("cancel"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }),
+                dialogButton(L.get("pipUpdateInstall"), theme.accent, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    installPipUpdate();
+                })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void installPipUpdate() {
+        new Thread(() -> {
+            int code = 1;
+            String error = "";
+            try {
+                PythonBridge quiet = new PythonBridge(new PythonBridge.Listener() {
+                    @Override
+                    public void onOutput(String text) {
+                    }
+
+                    @Override
+                    public void onFinished(int code) {
+                    }
+
+                    @Override
+                    public void onClear() {
+                    }
+                });
+                code = Integer.parseInt(String.valueOf(Python.getInstance()
+                        .getModule("pyide_terminal")
+                        .callAttr("upgrade_pip", scriptsDir.getAbsolutePath(),
+                                pylibDir.getAbsolutePath(), quiet)));
+            } catch (Throwable err) {
+                error = String.valueOf(err.getMessage());
+            }
+            final int finalCode = code;
+            final String finalError = error;
+            runOnUiThread(() -> {
+                if (finalCode == 0) {
+                    toast(L.get("pipUpdateDone"));
+                } else {
+                    toast(L.get("pipUpdateFailed")
+                            + (finalError.isEmpty() ? String.valueOf(finalCode) : finalError));
+                }
+            });
+        }, "pyide-pipupdate").start();
+    }
+
+    private View buildPyArchiveControl() {
+        final String name = prefs.getString(L.KEY_PYARCHIVE_NAME, null);
+        final String ver = prefs.getString(L.KEY_PYARCHIVE_VERSION, "");
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView info = new TextView(this);
+        info.setText(name != null
+                ? L.get("pyArchiveCurrent") + name
+                    + (ver == null || ver.isEmpty() ? "" : " (Python " + ver + ")")
+                : L.get("pyArchiveNone"));
+        info.setTextSize(13);
+        info.setTextColor(theme.labelText);
+        info.setPadding(0, 0, 0, px(6));
+        box.addView(info);
+        Button pick = dialogButton(L.get("pickPyArchive"), theme.accent, this::pickPyArchive);
+        pick.setSingleLine(true);
+        box.addView(pick);
+        if (name != null) {
+            Button remove = dialogButton(L.get("remove"), theme.labelText,
+                    this::removePyArchive);
+            remove.setSingleLine(true);
+            box.addView(remove);
+        }
+        return settingBox(L.get("pyArchive"), box);
+    }
+
+    private void pickPyArchive() {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        try {
+            startActivityForResult(intent, REQ_PYVER);
+        } catch (Exception e) {
+            toast(L.get("cannotOpen") + e.getMessage());
+        }
+    }
+
+    private void copyUriToFile(Uri uri, File out) throws Exception {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new Exception("stream is null");
+            }
+            try (FileOutputStream stream = new FileOutputStream(out)) {
+                byte[] chunk = new byte[65536];
+                int read;
+                while ((read = in.read(chunk)) != -1) {
+                    stream.write(chunk, 0, read);
+                }
+            }
+        }
+    }
+
+    private String versionFromName(String name) {
+        if (name == null) {
+            return "";
+        }
+        Matcher m = Pattern.compile("(?i)python[-_ ]?(\\d+\\.\\d+(?:\\.\\d+)?)")
+                .matcher(name);
+        if (m.find()) {
+            return m.group(1);
+        }
+        m = Pattern.compile("(?i)python[-_ ]?(\\d)(\\d)").matcher(name);
+        if (m.find()) {
+            return m.group(1) + "." + m.group(2);
+        }
+        return "";
+    }
+
+    private String archiveVersion(File dir) {
+        try {
+            Object res = Python.getInstance().getModule("pyide_runner")
+                    .callAttr("archive_version", dir.getAbsolutePath()).toJava(Object.class);
+            String ver = res == null ? "" : String.valueOf(res).trim();
+            if (ver.matches("\\d+\\.\\d+(\\.\\d+)?")) {
+                return ver;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
+    }
+
+    private void removePyArchive() {
+        deleteRecursively(new File(getFilesDir(), "pyver"));
+        prefs.edit().remove(L.KEY_PYARCHIVE_NAME)
+                .remove(L.KEY_PYARCHIVE_VERSION).apply();
+        if (settingsOverlay != null) {
+            rebuildSettings();
+        }
+        toast(L.get("pyArchiveRemoved"));
+    }
+
+    private int unzipTo(Uri uri, File dir) throws Exception {
+        if (!dir.exists()) {
+            dir.mkdirs();
+        }
+        int count = 0;
+        String basePath = dir.getCanonicalPath();
+        InputStream in = getContentResolver().openInputStream(uri);
+        if (in == null) {
+            throw new Exception("stream is null");
+        }
+        try (ZipInputStream zip = new ZipInputStream(in)) {
+            ZipEntry entry;
+            byte[] buf = new byte[8192];
+            while ((entry = zip.getNextEntry()) != null) {
+                if (count > 20000) {
+                    break;
+                }
+                File target = new File(dir, entry.getName());
+                if (!target.getCanonicalPath().startsWith(basePath)) {
+                    zip.closeEntry();
+                    continue;
+                }
+                if (entry.isDirectory()) {
+                    target.mkdirs();
+                } else {
+                    File parent = target.getParentFile();
+                    if (parent != null) {
+                        parent.mkdirs();
+                    }
+                    try (FileOutputStream out = new FileOutputStream(target)) {
+                        int n;
+                        while ((n = zip.read(buf)) != -1) {
+                            out.write(buf, 0, n);
+                        }
+                    }
+                    count++;
+                }
+                zip.closeEntry();
+            }
+        }
+        return count;
+    }
+
+    private void deleteRecursively(File file) {
+        if (file == null || !file.exists()) {
+            return;
+        }
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                deleteRecursively(child);
+            }
+        }
+        file.delete();
+    }
+
+    // ---- About ----
+
+    private TextView infoRow(LinearLayout parent, String label, String value) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, px(5), 0, px(5));
+        TextView l = new TextView(this);
+        l.setText(label);
+        l.setTextSize(14);
+        l.setTextColor(theme.labelText);
+        l.setLayoutParams(new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView v = new TextView(this);
+        v.setText(value);
+        v.setTextSize(14);
+        v.setTextColor(theme.text);
+        v.setGravity(Gravity.END);
+        row.addView(l);
+        row.addView(v);
+        parent.addView(row);
+        return v;
+    }
+
+    private void showInfo() {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("infoTitle")));
+
+        TextView studio = new TextView(this);
+        studio.setText(L.get("infoStudio"));
+        studio.setTextSize(14);
+        studio.setTextColor(theme.accent);
+        studio.setPadding(0, 0, 0, px(10));
+        layout.addView(studio);
+
+        String versionName = "1.6";
+        long versionCode = 9;
+        try {
+            PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
+            versionName = pi.versionName;
+            versionCode = Build.VERSION.SDK_INT >= 28
+                    ? pi.getLongVersionCode() : pi.versionCode;
+        } catch (Exception ignored) {
+        }
+
+        LinearLayout grid = new LinearLayout(this);
+        grid.setOrientation(LinearLayout.VERTICAL);
+        final TextView pythonValue = infoRow(grid, L.get("infoPython"), "…");
+        final TextView coreValue = infoRow(grid, L.get("infoPythonCore"), "…");
+        infoRow(grid, L.get("infoVersion"), versionName + " (" + versionCode + ")");
+        final TextView pipValue = infoRow(grid, L.get("infoPip"), "…");
+        String pypipVersion = PypipClient.installedVersion(this);
+        infoRow(grid, L.get("infoPypip"),
+                pypipVersion != null ? pypipVersion : L.get("pypipMissing"));
+        infoRow(grid, L.get("infoChaquopy"), "17.2.0");
+        infoRow(grid, L.get("infoAndroid"),
+                Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
+        layout.addView(grid);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout infoButtons = new LinearLayout(this);
+        infoButtons.setOrientation(LinearLayout.VERTICAL);
+        infoButtons.setPadding(0, px(10), 0, 0);
+        Button licensesBtn = dialogButton(L.get("infoLicenses"), theme.accent, this::showLicenses);
+        licensesBtn.setSingleLine(true);
+        infoButtons.addView(licensesBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button closeBtn = dialogButton(L.get("close"), theme.accent, () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+        });
+        closeBtn.setSingleLine(true);
+        LinearLayout.LayoutParams closeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        closeLp.topMargin = px(6);
+        closeLp.gravity = Gravity.END;
+        infoButtons.addView(closeBtn, closeLp);
+        layout.addView(infoButtons);
+        holder[0] = showCustomDialog(layout);
+
+        new Thread(() -> {
+            String py = "?";
+            String pip = "?";
+            String core = "?";
+            try {
+                String res = String.valueOf(Python.getInstance()
+                        .getModule("pyide_terminal")
+                        .callAttr("app_info", getFilesDir().getAbsolutePath()));
+                String[] parts = res.split("\n");
+                if (parts.length > 0) {
+                    py = parts[0].trim();
+                }
+                if (parts.length > 1) {
+                    pip = parts[1].trim();
+                }
+                if (parts.length > 2) {
+                    core = parts[2].trim();
+                }
+            } catch (Throwable ignored) {
+            }
+            if ("?".equals(py)) {
+                String prefVer = prefs.getString(L.KEY_PYARCHIVE_VERSION, "");
+                if (prefVer != null && !prefVer.isEmpty()) {
+                    py = prefVer;
+                }
+            }
+            final String fpy = py;
+            final String fpip = pip;
+            final String fcore = core;
+            runOnUiThread(() -> {
+                pythonValue.setText(fpy);
+                coreValue.setText(fcore);
+                pipValue.setText(fpip);
+            });
+        }, "pyide-info").start();
+    }
+
+    private void removeIndent() {
+        Editable text = code.getText();
+        if (text == null) {
+            return;
+        }
+        int selStart = code.getSelectionStart();
+        int selEnd = code.getSelectionEnd();
+        if (selStart < 0 || selEnd < 0) {
+            return;
+        }
+        if (selStart > selEnd) {
+            int tmp = selStart;
+            selStart = selEnd;
+            selEnd = tmp;
+        }
+        int firstLineStart = selStart;
+        while (firstLineStart > 0 && text.charAt(firstLineStart - 1) != '\n') {
+            firstLineStart--;
+        }
+        int lastLineEnd = selEnd;
+        while (lastLineEnd < text.length() && text.charAt(lastLineEnd) != '\n') {
+            lastLineEnd++;
+        }
+        boolean multi = false;
+        for (int i = firstLineStart; i < lastLineEnd; i++) {
+            if (text.charAt(i) == '\n') {
+                multi = true;
+                break;
+            }
+        }
+        if (multi) {
+            adjustingText = true;
+            try {
+                int removedBefore = 0;
+                int p = lastLineEnd;
+                for (int guard = 0; guard < 10000; guard++) {
+                    int ls = p;
+                    while (ls > 0 && text.charAt(ls - 1) != '\n') {
+                        ls--;
+                    }
+                    int cut = 0;
+                    if (ls < text.length() && text.charAt(ls) == '\t') {
+                        cut = 1;
+                    } else {
+                        while (cut < 4 && ls + cut < text.length()
+                                && text.charAt(ls + cut) == ' ') {
+                            cut++;
+                        }
+                    }
+                    if (cut > 0) {
+                        text.delete(ls, ls + cut);
+                        if (ls + cut <= selStart) {
+                            removedBefore += cut;
+                        } else if (ls < selStart) {
+                            removedBefore += selStart - ls;
+                        }
+                    }
+                    if (ls <= firstLineStart) {
+                        break;
+                    }
+                    p = ls - 1;
+                }
+                int newStart = Math.max(0, selStart - removedBefore);
+                int newEnd = Math.max(newStart, selEnd - removedBefore);
+                code.setSelection(Math.min(newStart, text.length()),
+                        Math.min(newEnd, text.length()));
+            } finally {
+                adjustingText = false;
+            }
+            return;
+        }
+        if (selStart != selEnd || selStart == 0) {
+            return;
+        }
+        for (int i = firstLineStart; i < selStart; i++) {
+            char c = text.charAt(i);
+            if (c != ' ' && c != '\t') {
+                return;
+            }
+        }
+        int cut = 0;
+        if (text.charAt(selStart - 1) == '\t') {
+            cut = 1;
+        } else {
+            while (cut < 4 && selStart - cut - 1 >= firstLineStart
+                    && text.charAt(selStart - cut - 1) == ' ') {
+                cut++;
+            }
+        }
+        if (cut > 0) {
+            adjustingText = true;
+            try {
+                text.delete(selStart - cut, selStart);
+                code.setSelection(selStart - cut);
+            } finally {
+                adjustingText = false;
+            }
+        }
+    }
+
+    private void copyOutput() {
+        try {
+            ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            cm.setPrimaryClip(ClipData.newPlainText("PyIDE output",
+                    output.getText().toString()));
+            toast(L.get("outputCopied"));
+        } catch (Exception e) {
+            toast(L.get("cannotSave") + e.getMessage());
+        }
+    }
+
+    // ---- Compile to .pyc ----
+
+    private void compileToPyc() {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        if (isPyc) {
+            toast(L.get("cannotSave") + currentName);
+            return;
+        }
+        if (isPlainFile()) {
+            toast(L.get("cantRunText"));
+            return;
+        }
+        final String source = code.getText().toString();
+        String name = currentName != null ? currentName
+                : (currentFile != null ? currentFile.getName() : "main.py");
+        final String fileName = name;
+        new Thread(() -> {
+            try {
+                String path = String.valueOf(Python.getInstance()
+                        .getModule("pyide_runner")
+                        .callAttr("compile_to_pyc", source, fileName,
+                                scriptsDir.getAbsolutePath()));
+                runOnUiThread(() -> toast(L.get("compiledPyc")
+                        + new File(path).getName()));
+            } catch (Throwable err) {
+                final String message = String.valueOf(err.getMessage());
+                runOnUiThread(() -> toast(L.get("compileFailed") + message));
+            }
+        }, "pyide-pyc").start();
+    }
+
+    // ---- Licenses ----
+
+    private static final String[][] LICENSE_COMPONENTS = {
+            {"Python 3.15", "PSF License 2.0", "licenses/python_license.txt"},
+            {"Chaquopy 17.2", "MIT License", "licenses/chaquopy_license.txt"},
+            {"pip", "MIT License", "licenses/pip_license.txt"},
+            {"setuptools", "MIT License", "licenses/setuptools_license.txt"},
+            {"packaging", "Apache 2.0 or BSD 2-Clause", "licenses/packaging_license.txt"},
+            {"Clang, LLVM, lld, libc++", "Apache 2.0 with LLVM Exception",
+                    "licenses/llvm_license.txt"},
+            {"JetBrains Mono", "SIL Open Font License 1.1",
+                    "licenses/jetbrains_mono_ofl.txt"},
+            {"JetBrains Mono Nerd, Hasklig Nerd", "SIL Open Font License 1.1",
+                    "licenses/jetbrains_mono_ofl.txt"},
+            {"Source Code Pro", "SIL Open Font License 1.1",
+                    "licenses/source_code_pro_ofl.txt"},
+            {"Cascadia Code", "SIL Open Font License 1.1",
+                    "licenses/cascadia_ofl.txt"},
+            {"Fira Code", "SIL Open Font License 1.1", "licenses/fira_ofl.txt"},
+            {"IBM Plex Mono", "SIL Open Font License 1.1", "licenses/plex_license.txt"},
+            {"Ubuntu Mono", "Ubuntu Font License 1.0", "licenses/ubuntu_ofl.txt"},
+            {"Monocraft", "SIL Open Font License 1.1", "licenses/monocraft_ofl.txt"},
+            {"libxml2", "MIT License", "licenses/libxml2_license.txt"},
+            {"libffi", "MIT License", "licenses/libffi_license.txt"},
+            {"zlib", "zlib License", "licenses/zlib_license.txt"},
+            {"zstd", "BSD 3-Clause License", "licenses/zstd_license.txt"},
+            {"libiconv", "LGPL 2.1", "licenses/libiconv_lgpl.txt"},
+    };
+
+    private String readAssetText(String path) {
+        try (InputStream in = getAssets().open(path);
+             ByteArrayOutputStream buffer = new ByteArrayOutputStream()) {
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = in.read(chunk)) != -1) {
+                buffer.write(chunk, 0, n);
+            }
+            return buffer.toString(StandardCharsets.UTF_8.name());
+        } catch (Exception e) {
+            return L.get("cannotOpen") + e.getMessage();
+        }
+    }
+
+    private void showLicenses() {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("licensesTitle")));
+        TextView hint = new TextView(this);
+        hint.setText(L.get("licensesHint"));
+        hint.setTextSize(12);
+        hint.setTextColor(theme.labelText);
+        hint.setPadding(0, 0, 0, px(8));
+        layout.addView(hint);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.55f)));
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (final String[] item : LICENSE_COMPONENTS) {
+            list.addView(menuRow(R.drawable.ic_file,
+                    item[0] + " — " + item[1], () -> showLicenseText(item[0], item[2])));
+        }
+        layout.addView(scroll);
+        layout.addView(buttonsRow(dialogButton(L.get("close"), theme.accent, () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+        })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void showLicenseText(String name, String assetPath) {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(name));
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.6f)));
+        TextView text = new TextView(this);
+        text.setText(readAssetText(assetPath));
+        text.setTextSize(11);
+        text.setTypeface(Typeface.MONOSPACE);
+        text.setTextColor(theme.text);
+        text.setPadding(px(4), px(4), px(4), px(4));
+        scroll.addView(text);
+        layout.addView(scroll);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(dialogButton(L.get("close"), theme.accent, () -> {
+            if (holder[0] != null) {
+                holder[0].dismiss();
+            }
+        })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void updateTitle() {
+        if (mode == MODE_TERMINAL) {
+            title.setText(L.get("modeTerminal"));
+            return;
+        }
+        if (mode == MODE_PYTHON) {
+            title.setText(L.get("modePython"));
+            return;
+        }
+        if (showOutput) {
+            title.setText(L.get("output") + (running ? L.get("runningSuffix") : ""));
+            return;
+        }
+        String name = currentName != null ? currentName
+                : (currentFile != null ? currentFile.getName() : L.get("untitled"));
+        title.setText(name + (running ? L.get("runningSuffix") : ""));
+    }
+
+    private String readFile(File file) {
+        StringBuilder sb = new StringBuilder();
+        try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                new FileInputStream(file), StandardCharsets.UTF_8))) {
+            String line;
+            boolean first = true;
+            while ((line = reader.readLine()) != null) {
+                if (!first) {
+                    sb.append('\n');
+                }
+                sb.append(line);
+                first = false;
+            }
+        } catch (Exception e) {
+            return "";
+        }
+        return sb.toString();
+    }
+
+    private boolean writeFile(File file, String text) {
+        try (Writer writer = new OutputStreamWriter(
+                new FileOutputStream(file), StandardCharsets.UTF_8)) {
+            writer.write(text);
+            return true;
+        } catch (Exception e) {
+            toast(L.get("cannotSave") + e.getMessage());
+            return false;
+        }
+    }
+
+    private void runScript() {
+        if (running) {
+            toast(L.get("alreadyRunning"));
+            return;
+        }
+        if (mode != MODE_CODE) {
+            return;
+        }
+        if (isPlainFile()) {
+            toast(L.get("cantRunText"));
+            return;
+        }
+        final boolean runPyc = isPyc && pycBytes != null;
+        final byte[] bytes = pycBytes;
+        String source = code.getText().toString();
+        String filename;
+        if (runPyc) {
+            filename = currentFile != null ? currentFile.getAbsolutePath()
+                    : (currentName != null ? currentName : "script.pyc");
+        } else {
+            if (prefs.getBoolean(L.KEY_AUTOSAVE, true)) {
+                if (currentFile != null) {
+                    writeFile(currentFile, source);
+                    syncActiveTab();
+                } else if (currentUri != null) {
+                    writeUri(currentUri, source);
+                    syncActiveTab();
+                } else {
+                    String name = currentName != null && !currentName.isEmpty()
+                            ? currentName : "untitled.py";
+                    if (!name.endsWith(".py")) {
+                        name += ".py";
+                    }
+                    File file = new File(scriptsDir, name);
+                    if (writeFile(file, source)) {
+                        currentFile = file;
+                        currentName = name;
+                        syncActiveTab();
+                        updateTitle();
+                        updateTabStrip();
+                    }
+                }
+            }
+            if (currentFile != null) {
+                filename = currentFile.getAbsolutePath();
+            } else if (currentUri != null) {
+                filename = currentName != null ? currentName : "untitled.py";
+            } else {
+                File file = new File(scriptsDir, "untitled.py");
+                if (prefs.getBoolean(L.KEY_AUTOSAVE, true)) {
+                    currentFile = file;
+                    currentName = file.getName();
+                    syncActiveTab();
+                    updateTabStrip();
+                }
+                filename = file.getAbsolutePath();
+            }
+        }
+
+        final String finalFilename = filename;
+        output.setText("");
+        showOutput = true;
+        applyMode();
+        startRun(new PythonBridge(this, this), () -> {
+            Python py = Python.getInstance();
+            if (runPyc) {
+                py.getModule("pyide_runner").callAttr(
+                        "run_pyc", bytes, finalFilename, scriptsDir.getAbsolutePath(),
+                        bridge);
+            } else {
+                py.getModule("pyide_runner").callAttr(
+                        "run", source, finalFilename, scriptsDir.getAbsolutePath(), bridge);
+            }
+        });
+    }
+
+    private void startRun(PythonBridge newBridge, Runnable task) {
+        running = true;
+        updateFab();
+        updateTitle();
+        if (prefs.getBoolean(L.KEY_BACKGROUND_RUN, false)) {
+            ensureNotificationPermission();
+            RunService.start(this);
+        }
+        this.bridge = newBridge;
+        Thread worker = new Thread(() -> {
+            try {
+                task.run();
+            } catch (Throwable error) {
+                newBridge.write("Error: " + error + "\n");
+                newBridge.done(1);
+            }
+        }, "pyide-runner");
+        worker.start();
+    }
+
+    private void runTerminal(String line) {
+        final PythonBridge newBridge = new PythonBridge(this, this);
+        startRun(newBridge, () -> {
+            Python py = Python.getInstance();
+            py.getModule("pyide_terminal").callAttr(
+                    "terminal_command", line, scriptsDir.getAbsolutePath(),
+                    pylibDir.getAbsolutePath(), newBridge);
+        });
+    }
+
+    private void runRepl(String line) {
+        final PythonBridge newBridge = new PythonBridge(this, this);
+        startRun(newBridge, () -> {
+            Python py = Python.getInstance();
+            py.getModule("pyide_terminal").callAttr(
+                    "repl_line", line, scriptsDir.getAbsolutePath(),
+                    pylibDir.getAbsolutePath(), newBridge);
+        });
+    }
+
+    private void stopScript() {
+        if (bridge != null) {
+            bridge.stop();
+        }
+        if (running) {
+            toast(L.get("stopping"));
+        }
+    }
+
+    private void sendInput() {
+        String text = inputField.getText().toString();
+        if (mode == MODE_CODE) {
+            inputField.setText("");
+            if (bridge != null && running) {
+                bridge.submitInput(text);
+                appendOutput(text + "\n");
+            }
+            return;
+        }
+        if (running) {
+            toast(L.get("alreadyRunning"));
+            return;
+        }
+        inputField.setText("");
+        if (mode == MODE_TERMINAL) {
+            appendOutput(text + "\n");
+            runTerminal(text);
+        } else if (mode == MODE_PYTHON) {
+            appendOutput(text + "\n");
+            runRepl(text);
+        }
+    }
+
+    @Override
+    public void onOutput(String text) {
+        appendOutput(text);
+    }
+
+    @Override
+    public void onClear() {
+        output.setText("");
+    }
+
+    private void appendOutput(String text) {
+        output.append(text);
+        outputScroll.post(() -> outputScroll.fullScroll(View.FOCUS_DOWN));
+    }
+
+    @Override
+    public void onFinished(int code) {
+        running = false;
+        RunService.stop(this);
+        updateFab();
+        updateTitle();
+        if (mode == MODE_CODE) {
+            appendOutput("\n" + L.get("finished") + code + "]\n");
+        }
+    }
+
+    @Override
+    public String pypipRequest(String requestJson) {
+        return PypipClient.request(this, requestJson, 300000L);
+    }
+
+    @Override
+    protected void onDestroy() {
+        highlightHandler.removeCallbacks(highlightTask);
+        lintHandler.removeCallbacks(lintTask);
+        boolean keepRunning = running && prefs != null
+                && prefs.getBoolean(L.KEY_BACKGROUND_RUN, false);
+        if (!keepRunning) {
+            RunService.stop(this);
+            if (bridge != null) {
+                bridge.stop();
+            }
+        }
+        super.onDestroy();
+    }
+
+    private void toast(String message) {
+        if (prefs != null && !prefs.getBoolean(L.KEY_TOASTS, true)) {
+            return;
+        }
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
+    }
+}

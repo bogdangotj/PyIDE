@@ -1,0 +1,591 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#1e1e1e">
+
+    <LinearLayout
+        android:id="@+id/content"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/appBar"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="#2d2d2d"
+            android:paddingLeft="4dp"
+            android:paddingRight="4dp">
+
+            <ImageButton
+                android:id="@+id/menuButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_menu"
+                android:contentDescription="Menu"
+                android:scaleType="centerInside" />
+
+            <TextView
+                android:id="@+id/title"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:textSize="18sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textColor="#ffffff"
+                android:text="main.py" />
+
+            <ImageButton
+                android:id="@+id/openButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_folder"
+                android:contentDescription="Open"
+                android:scaleType="centerInside" />
+
+            <ImageButton
+                android:id="@+id/moreButton"
+                android:layout_width="44dp"
+                android:layout_height="44dp"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:src="@drawable/ic_more"
+                android:contentDescription="More"
+                android:scaleType="centerInside" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/body"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <HorizontalScrollView
+                android:id="@+id/tabScroll"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:background="#252526"
+                android:scrollbars="none"
+                android:fillViewport="false">
+
+                <LinearLayout
+                    android:id="@+id/tabStrip"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingLeft="6dp"
+                    android:paddingRight="6dp" />
+            </HorizontalScrollView>
+
+            <FrameLayout
+                android:id="@+id/codeWrap"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1">
+
+                <ru.pyide.CodeEditText
+                    android:id="@+id/code"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:gravity="top|start"
+                    android:inputType="textMultiLine|textNoSuggestions"
+                    android:fontFamily="monospace"
+                    android:textSize="14sp"
+                    android:textColor="#d4d4d4"
+                    android:textColorHighlight="#264f78"
+                    android:background="#1e1e1e"
+                    android:paddingLeft="10dp"
+                    android:paddingTop="10dp"
+                    android:paddingBottom="10dp"
+                    android:paddingRight="26dp"
+                    android:scrollbars="none"
+                    android:importantForAutofill="no"
+                    android:saveEnabled="false"
+                    android:hint="Write Python code here"
+                    android:textColorHint="#666666" />
+
+                <ru.pyide.FastScroller
+                    android:id="@+id/fastScroller"
+                    android:layout_width="30dp"
+                    android:layout_height="match_parent"
+                    android:layout_gravity="end"
+                    android:visibility="invisible" />
+            </FrameLayout>
+
+            <TextView
+                android:id="@+id/lintStatus"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="11sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:paddingLeft="8dp"
+                android:paddingRight="8dp"
+                android:paddingTop="3dp"
+                android:paddingBottom="3dp"
+                android:textColor="#9e9e9e"
+                android:background="#252526"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/outputLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Output"
+                android:textSize="10sp"
+                android:maxLines="1"
+                android:textColor="#888888"
+                android:paddingLeft="10dp"
+                android:paddingTop="4dp"
+                android:paddingBottom="2dp"
+                android:background="#181818"
+                android:visibility="gone" />
+
+            <FrameLayout
+                android:id="@+id/outputWrap"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="#181818"
+                android:visibility="gone">
+
+                <ScrollView
+                    android:id="@+id/outputScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="#181818"
+                    android:scrollbars="vertical"
+                    android:fadeScrollbars="false">
+
+                    <TextView
+                        android:id="@+id/output"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:paddingLeft="10dp"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="10dp"
+                        android:paddingRight="10dp"
+                        android:fontFamily="monospace"
+                        android:textSize="13sp"
+                        android:textColor="#cccccc"
+                        android:textIsSelectable="true" />
+                </ScrollView>
+            </FrameLayout>
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/quickBar"
+            android:layout_width="match_parent"
+            android:layout_height="38dp"
+            android:orientation="horizontal"
+            android:background="#252526">
+
+            <Button
+                android:id="@+id/quickTab"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.4"
+                android:text="Tab"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickUntab"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1.4"
+                android:text="Tab"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickColon"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text=":"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickSemi"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text=";"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickQuote"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="'"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickHash"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="#"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickOpenParen"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="("
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickCloseParen"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text=")"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickDQuote"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="&quot;"
+                android:textSize="14sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/inputBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:background="#2d2d2d"
+            android:padding="6dp"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/input"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:hint="Input for input()"
+                android:textColorHint="#888888"
+                android:textColor="#eeeeee"
+                android:background="#3c3c3c"
+                android:padding="8dp"
+                android:singleLine="true"
+                android:inputType="text"
+                android:textSize="13sp"
+                android:fontFamily="monospace"
+                android:importantForAutofill="no" />
+
+            <Button
+                android:id="@+id/sendButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Send"
+                android:textSize="12sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="10dp"
+                android:textColor="#dddddd"
+                android:background="#3c3c3c"
+                android:layout_marginLeft="6dp" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/fab"
+        android:layout_width="56dp"
+        android:layout_height="56dp"
+        android:layout_gravity="bottom|end"
+        android:layout_marginRight="16dp"
+        android:layout_marginBottom="92dp"
+        android:gravity="center"
+        android:text="▶"
+        android:textSize="24sp"
+        android:textColor="#212121"
+        android:background="@drawable/fab_bg"
+        android:elevation="6dp"
+        android:clickable="true"
+        android:focusable="true" />
+
+    <View
+        android:id="@+id/scrim"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#000000"
+        android:visibility="gone" />
+
+    <LinearLayout
+        android:id="@+id/drawer"
+        android:layout_width="300dp"
+        android:layout_height="match_parent"
+        android:layout_gravity="start"
+        android:orientation="vertical"
+        android:background="#252526"
+        android:elevation="12dp"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/drawerHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:background="#16324F"
+            android:paddingLeft="18dp"
+            android:paddingRight="18dp"
+            android:paddingTop="26dp"
+            android:paddingBottom="18dp">
+
+            <TextView
+                android:id="@+id/drawerFile"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:textSize="17sp"
+                android:maxLines="1"
+                android:ellipsize="end"
+                android:textColor="#ffffff"
+                android:text="main.py" />
+
+            <TextView
+                android:id="@+id/drawerLine"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"
+                android:textSize="13sp"
+                android:textColor="#cfd8dc"
+                android:text="Line: 1/1" />
+
+            <TextView
+                android:id="@+id/drawerOffset"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="2dp"
+                android:textSize="13sp"
+                android:textColor="#cfd8dc"
+                android:text="Line offset: 0" />
+        </LinearLayout>
+
+        <TextView
+            android:id="@+id/sectionRun"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingLeft="18dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="4dp"
+            android:textSize="12sp"
+            android:textColor="#9e9e9e"
+            android:text="Run" />
+
+        <TextView
+            android:id="@+id/drawerInterpreter"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_python"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Interpreter" />
+
+        <TextView
+            android:id="@+id/drawerTerminal"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_terminal"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Terminal" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="6dp"
+            android:background="#3a3a3a" />
+
+        <TextView
+            android:id="@+id/drawerPip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_pip"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Pip" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#3a3a3a" />
+
+        <TextView
+            android:id="@+id/drawerNew"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_new"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="New" />
+
+        <TextView
+            android:id="@+id/drawerOpen"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_folder_open"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Open" />
+
+        <TextView
+            android:id="@+id/drawerSave"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_save"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Save" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="#3a3a3a" />
+
+        <TextView
+            android:id="@+id/drawerSettings"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_settings"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Settings" />
+
+        <TextView
+            android:id="@+id/drawerInfo"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_info"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="About" />
+    </LinearLayout>
+</FrameLayout>

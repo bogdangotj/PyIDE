@@ -1,0 +1,2 @@
+android-ide/pypip/src/main/assets/toolchain/*.zip filter=lfs diff=lfs merge=lfs -text
+android-ide/pypip/src/main/jniLibs/**/*.so filter=lfs diff=lfs merge=lfs -text

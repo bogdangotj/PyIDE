@@ -1,0 +1,597 @@
+package ru.pyide;
+
+import android.content.Context;
+import android.content.SharedPreferences;
+
+import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
+
+/** Simple in-app localization (English / Russian). */
+public class L {
+    public static final String PREFS = "pyide_prefs";
+    public static final String KEY_LANG = "lang";
+    public static final String KEY_THEME = "theme";
+    public static final String KEY_FONT = "font";
+    public static final String KEY_CUSTOM_FONT = "custom_font";
+    public static final String KEY_AUTOCOMPLETE = "autocomplete";
+    public static final String KEY_AUTOSAVE = "autosave";
+    public static final String KEY_AUTO_PAIRS = "auto_pairs";
+    public static final String KEY_TOASTS = "toasts";
+    public static final String KEY_FONT_SIZE = "font_size";
+    public static final String KEY_LINE_NUMBERS = "line_numbers";
+    public static final String KEY_LINE_NUM_POS = "line_num_pos";
+    public static final String KEY_PYARCHIVE_NAME = "py_archive_name";
+    public static final String KEY_PYARCHIVE_VERSION = "py_archive_version";
+    public static final String KEY_MENU_DISABLED = "menu_disabled";
+    public static final String KEY_LINT_AUTO = "lint_auto";
+    public static final String KEY_BACKGROUND_RUN = "background_run";
+
+    private static final Map<String, String> EN = new HashMap<>();
+    private static final Map<String, String> RU = new HashMap<>();
+
+    static {
+        EN.put("new", "New");
+        EN.put("open", "Open");
+        EN.put("save", "Save");
+        EN.put("run", "Run");
+        EN.put("stop", "Stop");
+        EN.put("settings", "Settings");
+        EN.put("modeCode", "Code");
+        EN.put("modeTerminal", "Terminal");
+        EN.put("modePython", "Python");
+        EN.put("output", "Output");
+        EN.put("inputHint", "Input for input()");
+        EN.put("terminalHint", "Command (help, pip, python, ls, cd...)");
+        EN.put("replHint", "Python code");
+        EN.put("send", "Send");
+        EN.put("untitled", "untitled.py");
+        EN.put("runningSuffix", "   (running)");
+        EN.put("openTitle", "Open script");
+        EN.put("openFromDevice", "Open from device (.py, .pyc)...");
+        EN.put("noFiles", "No .py files yet");
+        EN.put("cancel", "Cancel");
+        EN.put("saveAsTitle", "Save as");
+        EN.put("saveToDevice", "Save to device...");
+        EN.put("saved", "Saved ");
+        EN.put("stopFirst", "Stop the script first");
+        EN.put("alreadyRunning", "A script is already running");
+        EN.put("finished", "[Finished, exit code ");
+        EN.put("settingsTitle", "Settings");
+        EN.put("theme", "Theme");
+        EN.put("language", "Language");
+        EN.put("themeDark", "Dark");
+        EN.put("themeLight", "Light");
+        EN.put("themeMonokai", "Monokai");
+        EN.put("themeDracula", "Dracula");
+        EN.put("themeAmoled", "AMOLED");
+        EN.put("langEn", "English");
+        EN.put("langRu", "Русский");
+        EN.put("ok", "OK");
+        EN.put("codeHint", "Write Python code here");
+        EN.put("pycNotice", "# Binary .pyc file: ");
+        EN.put("pycRunHint", "\n# Press Run to execute it.\n");
+        EN.put("cannotSave", "Cannot save: ");
+        EN.put("cannotOpen", "Cannot open: ");
+        EN.put("saveToDeviceTitle", "File name");
+        EN.put("terminalWelcome", "PyIDE terminal. Type 'help' for commands.\n");
+        EN.put("replWelcome", "Python interpreter. Type 'exit()' to leave.\n");
+        EN.put("settingsSaved", "Settings saved");
+        EN.put("storageDenied", "Storage permission denied");
+        EN.put("interpreter", "Interpreter");
+        EN.put("pip", "Pip");
+        EN.put("sectionRun", "Run");
+        EN.put("menu", "Menu");
+        EN.put("more", "More");
+        EN.put("saveAs", "Save as...");
+        EN.put("lineLabel", "Line: ");
+        EN.put("offsetLabel", "Line offset: ");
+        EN.put("info", "About");
+        EN.put("infoTitle", "About PyIDE");
+        EN.put("infoVersion", "Version");
+        EN.put("infoPython", "Python");
+        EN.put("infoPythonCore", "Python core");
+        EN.put("infoPip", "pip");
+        EN.put("infoPypip", "PyPIP helper");
+        EN.put("pypipMissing", "Not installed");
+        EN.put("infoChaquopy", "Chaquopy");
+        EN.put("infoAndroid", "Android");
+        EN.put("infoStudio", "Kostyl Studios © 2026");
+        EN.put("font", "Font");
+        EN.put("fontSystem", "System monospace");
+        EN.put("fontJetBrains", "JetBrains Mono");
+        EN.put("fontSourceCode", "Source Code Pro");
+        EN.put("fontCousine", "Cousine");
+        EN.put("fontJetBrainsNerd", "JetBrains Mono Nerd");
+        EN.put("fontHaskligNerd", "Hasklig Nerd");
+        EN.put("editor", "Editor");
+        EN.put("autocomplete", "Autocomplete");
+        EN.put("stopping", "Stopping...");
+        EN.put("fontCustom", "Custom TTF / OTF...");
+        EN.put("fontCustomCurrent", "Custom font: ");
+        EN.put("pickFont", "Choose font file");
+        EN.put("fontBad", "Cannot load font");
+        EN.put("fontApplied", "Font saved");
+        EN.put("close", "Close");
+        EN.put("pickFontTitle", "Choose TTF or OTF file");
+        EN.put("tabGeneral", "General");
+        EN.put("tabAppearance", "Appearance");
+        EN.put("tabEditor", "Editor");
+        EN.put("tabRun", "Run");
+        EN.put("searchSettings", "Search settings...");
+        EN.put("noResults", "Nothing found");
+        EN.put("autoPairs", "Auto-close brackets and quotes");
+        EN.put("autosave", "Autosave before run");
+        EN.put("copyOutput", "Copy output");
+        EN.put("clearOutput", "Clear output");
+        EN.put("outputCopied", "Output copied");
+        EN.put("compilePyc", "Compile to .pyc");
+        EN.put("compiledPyc", "Compiled: ");
+        EN.put("compileFailed", "Compile failed: ");
+        EN.put("licenses", "Open-source licenses");
+        EN.put("licensesTitle", "Open-source licenses");
+        EN.put("infoLicenses", "Open-source licenses");
+        EN.put("licensesHint", "Tap a component to read its license");
+        EN.put("showToasts", "Show toast messages");
+        EN.put("fontSize", "Font size");
+        EN.put("backToOutput", "Return to output");
+        EN.put("newFile", "New file");
+        EN.put("lineNumbers", "Show line numbers");
+        EN.put("lineNumbersPos", "Line number position");
+        EN.put("linePosLeft", "Left");
+        EN.put("linePosRight", "Right");
+        EN.put("cantRunText", "Text files cannot be run");
+        EN.put("deleteFile", "Delete file");
+        EN.put("deleteFileTitle", "Delete file?");
+        EN.put("deleted", "Deleted ");
+        EN.put("deleteFailed", "Cannot delete: ");
+        EN.put("findReplace", "Find and replace");
+        EN.put("find", "Find");
+        EN.put("replaceWith", "Replace with");
+        EN.put("replace", "Replace");
+        EN.put("replaceAll", "Replace all");
+        EN.put("caseSensitive", "Match case");
+        EN.put("notFound", "Not found");
+        EN.put("replacedN", "Replaced: ");
+        EN.put("help", "Help");
+        EN.put("helpTitle", "PyIDE help");
+        EN.put("formatCode", "Format code");
+        EN.put("formatted", "Code formatted");
+        EN.put("formatFailed", "Format failed: ");
+        EN.put("lint", "Check code (lint)");
+        EN.put("lintTitle", "Lint results");
+        EN.put("lintOk", "No issues found");
+        EN.put("lintFailed", "Lint failed: ");
+        EN.put("pyArchive", "Python version archive");
+        EN.put("pickPyArchive", "Choose .tar.gz archive...");
+        EN.put("pyArchiveCurrent", "Selected: ");
+        EN.put("pyArchiveNone", "Not selected (bundled Python 3.15)");
+        EN.put("pyArchiveRemoved", "Archive removed");
+        EN.put("remove", "Remove");
+        EN.put("pyArchiveBad", "Cannot unpack archive");
+        EN.put("pyArchiveUnpacking", "Unpacking archive...");
+        EN.put("pyArchiveApplied", "Archive unpacked");
+        EN.put("fontCascadia", "Cascadia Code");
+        EN.put("fontFira", "Fira Code");
+        EN.put("fontIbmPlex", "IBM Plex Mono");
+        EN.put("fontUbuntuMono", "Ubuntu Mono");
+        EN.put("fontMonocraft", "Monocraft");
+        EN.put("lintAuto", "Check code automatically (linter)");
+        EN.put("lintStatusOk", "Lint: no issues");
+        EN.put("lintShort", "Lint:");
+        EN.put("lintTap", "tap to view");
+        EN.put("backgroundRun", "Work in background");
+        EN.put("bgChannelName", "Background run");
+        EN.put("bgNotificationTitle", "PyIDE");
+        EN.put("bgNotificationText", "Code is running in the background...");
+        EN.put("menuItems", "Three-dot menu items");
+        EN.put("menuMinOne", "At least one menu item must stay on");
+        EN.put("notifDenied", "Notifications are off: the background notification will not show");
+        EN.put("checkPipUpdates", "Check for pip updates");
+        EN.put("pipChecking", "Checking pip updates...");
+        EN.put("pipUpToDate", "pip is up to date");
+        EN.put("pipUpdateTitle", "pip update");
+        EN.put("pipUpdateQuestion", "pip %1$s → %2$s. Install?");
+        EN.put("pipUpdateInstall", "Install");
+        EN.put("pipUpdateDone", "pip updated");
+        EN.put("pipUpdateFailed", "pip update failed: ");
+        EN.put("pipCheckFailed", "Cannot check pip updates: ");
+        EN.put("helpSecBasics", "Basics");
+        EN.put("helpSecFiles", "Files");
+        EN.put("helpSecEditor", "Editor");
+        EN.put("helpSecMenu", "Menu");
+        EN.put("helpSecModes", "Modes");
+        EN.put("helpSecPip", "PIP");
+        EN.put("helpSecSettings", "Settings");
+        EN.put("helpSecBackground", "Background");
+        EN.put("helpBasics",
+                "Run a script\n\n"
+                + "Write code in the editor and tap the round button with the triangle. "
+                + "Tap the square button to stop. The output window opens during a run. "
+                + "Use the top-right menu to return to the editor or to the output.\n\n"
+                + "Tabs above the editor keep several files open. Tap a tab to switch "
+                + "to it, or tap the × on the tab to close it.\n\n"
+                + "Example: print(\"Hello\")\n");
+        EN.put("helpFiles",
+                "Files\n\n"
+                + "Tap the folder icon to open saved scripts (.py, .pyc) and text files "
+                + "(.txt). The menu has New file, Save and Save as.\n\n"
+                + ".txt files open as plain text: no syntax highlight and no run.\n\n"
+                + "In the Open script window tap ✕ next to a file to delete it. "
+                + "A deleted open file closes its tab.\n");
+        EN.put("helpEditor",
+                "Editor\n\n"
+                + "Tab inserts 4 spaces, the crossed-out Tab removes them. Brackets and "
+                + "quotes close automatically. The quick bar inserts common symbols.\n\n"
+                + "Find and replace is in the menu. Format code fixes indents and spaces. "
+                + "The linter (pyflakes) checks the code while you type and shows a status "
+                + "line under the editor; tap it to see all issues. Turn it off in "
+                + "Settings > Editor.\n\n"
+                + "Line numbers are in Settings > Editor: turn them on or off and pick "
+                + "Left or Right.\n");
+        EN.put("helpMenu",
+                "Top-right menu (three dots)\n\n"
+                + "New file, Save, Save as, Find and replace, Format code, Compile to "
+                + ".pyc, Help, Settings, About. In the output view it has Copy output, "
+                + "Clear output and Return to output.\n\n"
+                + "In Settings > General you can turn each menu item on or off. "
+                + "At least one item must stay on.\n\n"
+                + "The top bar is always blue. Help opens a full-screen window "
+                + "with sections.\n");
+        EN.put("helpModes",
+                "Modes\n\n"
+                + "The left menu opens the interpreter (Python console), the terminal, "
+                + "Pip and PyPIP.\n\n"
+                + "Terminal commands: help, ls, cd, cat, mkdir, rm, touch, echo, python, "
+                + "pip, pypip.\n\n"
+                + "The Python console runs code line by line.\n");
+        EN.put("helpPip",
+                "PIP\n\n"
+                + "Use the Pip item in the left menu or type pip install <package> in the "
+                + "terminal. pip installs pure-Python packages from PyPI.\n\n"
+                + "PyPIP is an optional helper app that finds prebuilt Android wheels "
+                + "and builds simple C extensions.\n\n"
+                + "In Settings > Run tap Check for pip updates. If a new pip version "
+                + "exists, the app asks you to install it or not.\n");
+        EN.put("helpSettings",
+                "Settings\n\n"
+                + "Tabs: General, Appearance, Editor, Run. The search field finds settings "
+                + "by name.\n\n"
+                + "General: language, toast messages, three-dot menu items.\n"
+                + "Appearance: theme and font.\n"
+                + "Editor: font size, line numbers and their side, autocomplete, "
+                + "auto-pairs, automatic linter.\n"
+                + "Run: autosave before run, work in background, Python version archive, "
+                + "pip updates.\n\n"
+                + "The Python version archive is a .tar.gz file (as on python.org). "
+                + "It is unpacked and its Lib folder is used first for imports, so "
+                + "the standard library comes from the archive. The interpreter core "
+                + "stays embedded.\n");
+        EN.put("helpBackground",
+                "Work in background\n\n"
+                + "Turn on Settings > Run > Work in background. When you minimize the "
+                + "app, the running script keeps running and a notification stays in the "
+                + "status bar. Use the Stop button to end the script.\n\n"
+                + "Without this setting the system can stop the script when you leave "
+                + "the app.\n");
+        EN.put("helpText",
+                "PyIDE quick help\n\n"
+                + "RUN: write code and tap the round button with the triangle. "
+                + "Tap the square button to stop. The output window opens during a run. "
+                + "Use the top-right menu to return to the output.\n\n"
+                + "FILES: the folder icon opens saved scripts (.py, .pyc) and text "
+                + "files (.txt). Tabs above the editor let you keep several files open; "
+                + "tap a tab to switch and tap x to close it. The menu has New file, "
+                + "Save, Save as, Delete in the open dialog.\n\n"
+                + "TEXT: .txt files open as plain text without syntax highlighting "
+                + "and cannot be run.\n\n"
+                + "EDITOR: Tab inserts 4 spaces, the crossed-out Tab removes them. "
+                + "Brackets and quotes close automatically. The quick bar inserts "
+                + "common symbols. Line numbers can be turned on or off and moved "
+                + "to the left or right in Settings > Editor.\n\n"
+                + "MENU: Find and replace (with Match case), Format code, "
+                + "Check code with the pyflakes linter, Compile to .pyc.\n\n"
+                + "MODES: the left drawer has Interpreter (Python console), Terminal, "
+                + "Pip and PyPIP.\n\n"
+                + "SETTINGS: theme, language, font and font size (8-36), line "
+                + "numbers, autocomplete, auto-pairs, autosave, toasts, and a "
+                + "Python version archive (.zip). The archive is unpacked and added "
+                + "to the import path; the embedded Python 3.15 stays the engine. "
+                + "Settings has a search field.\n\n"
+                + "Eg: print(\"Hello\")\n");
+
+        RU.put("new", "Новый");
+        RU.put("open", "Открыть");
+        RU.put("save", "Сохранить");
+        RU.put("run", "Запуск");
+        RU.put("stop", "Стоп");
+        RU.put("settings", "Настройки");
+        RU.put("modeCode", "Код");
+        RU.put("modeTerminal", "Терминал");
+        RU.put("modePython", "Python");
+        RU.put("output", "Вывод");
+        RU.put("inputHint", "Ввод для input()");
+        RU.put("terminalHint", "Команда (help, pip, python, ls, cd...)");
+        RU.put("replHint", "Код Python");
+        RU.put("send", "Отправить");
+        RU.put("untitled", "untitled.py");
+        RU.put("runningSuffix", "   (выполняется)");
+        RU.put("openTitle", "Открыть скрипт");
+        RU.put("openFromDevice", "Открыть с устройства (.py, .pyc)...");
+        RU.put("noFiles", "Файлов .py пока нет");
+        RU.put("cancel", "Отмена");
+        RU.put("saveAsTitle", "Сохранить как");
+        RU.put("saveToDevice", "Сохранить на устройство...");
+        RU.put("saved", "Сохранено ");
+        RU.put("stopFirst", "Сначала остановите скрипт");
+        RU.put("alreadyRunning", "Скрипт уже выполняется");
+        RU.put("finished", "[Готово, код выхода ");
+        RU.put("settingsTitle", "Настройки");
+        RU.put("theme", "Тема");
+        RU.put("language", "Язык");
+        RU.put("themeDark", "Тёмная");
+        RU.put("themeLight", "Светлая");
+        RU.put("themeMonokai", "Monokai");
+        RU.put("themeDracula", "Dracula");
+        RU.put("themeAmoled", "AMOLED");
+        RU.put("langEn", "English");
+        RU.put("langRu", "Русский");
+        RU.put("ok", "ОК");
+        RU.put("codeHint", "Пишите код Python здесь");
+        RU.put("pycNotice", "# Бинарный файл .pyc: ");
+        RU.put("pycRunHint", "\n# Нажмите «Запуск», чтобы выполнить его.\n");
+        RU.put("cannotSave", "Не удалось сохранить: ");
+        RU.put("cannotOpen", "Не удалось открыть: ");
+        RU.put("saveToDeviceTitle", "Имя файла");
+        RU.put("terminalWelcome", "Терминал PyIDE. Введите 'help' для списка команд.\n");
+        RU.put("replWelcome", "Интерпретатор Python. Введите 'exit()' для выхода.\n");
+        RU.put("settingsSaved", "Настройки сохранены");
+        RU.put("storageDenied", "Нет разрешения на хранилище");
+        RU.put("interpreter", "Интерпретатор");
+        RU.put("pip", "Pip");
+        RU.put("sectionRun", "Запуск");
+        RU.put("menu", "Меню");
+        RU.put("more", "Ещё");
+        RU.put("saveAs", "Сохранить как...");
+        RU.put("lineLabel", "Строка: ");
+        RU.put("offsetLabel", "Смещение: ");
+        RU.put("info", "О программе");
+        RU.put("infoTitle", "О PyIDE");
+        RU.put("infoVersion", "Версия");
+        RU.put("infoPython", "Python");
+        RU.put("infoPythonCore", "Ядро Python");
+        RU.put("infoPip", "pip");
+        RU.put("infoPypip", "Помощник PyPIP");
+        RU.put("pypipMissing", "Не установлен");
+        RU.put("infoChaquopy", "Chaquopy");
+        RU.put("infoAndroid", "Android");
+        RU.put("infoStudio", "Kostyl Studios © 2026");
+        RU.put("font", "Шрифт");
+        RU.put("fontSystem", "Системный моноширинный");
+        RU.put("fontJetBrains", "JetBrains Mono");
+        RU.put("fontSourceCode", "Source Code Pro");
+        RU.put("fontCousine", "Cousine");
+        RU.put("fontJetBrainsNerd", "JetBrains Mono Nerd");
+        RU.put("fontHaskligNerd", "Hasklig Nerd");
+        RU.put("editor", "Редактор");
+        RU.put("autocomplete", "Автодополнение");
+        RU.put("stopping", "Остановка...");
+        RU.put("fontCustom", "Свой TTF / OTF...");
+        RU.put("fontCustomCurrent", "Свой шрифт: ");
+        RU.put("pickFont", "Выбрать файл шрифта");
+        RU.put("fontBad", "Не удалось загрузить шрифт");
+        RU.put("fontApplied", "Шрифт сохранён");
+        RU.put("close", "Закрыть");
+        RU.put("pickFontTitle", "Выберите файл TTF или OTF");
+        RU.put("tabGeneral", "Главное");
+        RU.put("tabAppearance", "Вид");
+        RU.put("tabEditor", "Редактор");
+        RU.put("tabRun", "Запуск");
+        RU.put("searchSettings", "Поиск по настройкам...");
+        RU.put("noResults", "Ничего не найдено");
+        RU.put("autoPairs", "Автозакрытие скобок и кавычек");
+        RU.put("autosave", "Автосохранение перед запуском");
+        RU.put("copyOutput", "Копировать вывод");
+        RU.put("clearOutput", "Очистить вывод");
+        RU.put("outputCopied", "Вывод скопирован");
+        RU.put("compilePyc", "Компилировать в .pyc");
+        RU.put("compiledPyc", "Скомпилировано: ");
+        RU.put("compileFailed", "Ошибка компиляции: ");
+        RU.put("licenses", "Лицензии с открытым исходным кодом");
+        RU.put("licensesTitle", "Лицензии с открытым исходным кодом");
+        RU.put("infoLicenses", "Лицензии с открытым исходным кодом");
+        RU.put("licensesHint", "Нажмите на компонент, чтобы прочитать лицензию");
+        RU.put("showToasts", "Показывать всплывающие сообщения");
+        RU.put("fontSize", "Размер шрифта");
+        RU.put("backToOutput", "Вернуться к выводу");
+        RU.put("newFile", "Новый файл");
+        RU.put("lineNumbers", "Показывать номера строк");
+        RU.put("lineNumbersPos", "Расположение номеров строк");
+        RU.put("linePosLeft", "Слева");
+        RU.put("linePosRight", "Справа");
+        RU.put("cantRunText", "Текстовый файл нельзя запустить");
+        RU.put("deleteFile", "Удалить файл");
+        RU.put("deleteFileTitle", "Удалить файл?");
+        RU.put("deleted", "Удалено ");
+        RU.put("deleteFailed", "Не удалось удалить: ");
+        RU.put("findReplace", "Найти и заменить");
+        RU.put("find", "Найти");
+        RU.put("replaceWith", "Заменить на");
+        RU.put("replace", "Заменить");
+        RU.put("replaceAll", "Заменить всё");
+        RU.put("caseSensitive", "Учитывать регистр");
+        RU.put("notFound", "Не найдено");
+        RU.put("replacedN", "Заменено: ");
+        RU.put("help", "Справка");
+        RU.put("helpTitle", "Справка PyIDE");
+        RU.put("formatCode", "Отформатировать");
+        RU.put("formatted", "Код отформатирован");
+        RU.put("formatFailed", "Ошибка форматирования: ");
+        RU.put("lint", "Проверить код (линтер)");
+        RU.put("lintTitle", "Результаты проверки");
+        RU.put("lintOk", "Ошибок не найдено");
+        RU.put("lintFailed", "Ошибка линтера: ");
+        RU.put("pyArchive", "Архив версии Python");
+        RU.put("pickPyArchive", "Выбрать архив .tar.gz...");
+        RU.put("pyArchiveCurrent", "Выбран: ");
+        RU.put("pyArchiveNone", "Не выбран (встроенный Python 3.15)");
+        RU.put("pyArchiveRemoved", "Архив удалён");
+        RU.put("remove", "Удалить");
+        RU.put("pyArchiveBad", "Не удалось распаковать архив");
+        RU.put("pyArchiveUnpacking", "Распаковка архива...");
+        RU.put("pyArchiveApplied", "Архив распакован");
+        RU.put("fontCascadia", "Cascadia Code");
+        RU.put("fontFira", "Fira Code");
+        RU.put("fontIbmPlex", "IBM Plex Mono");
+        RU.put("fontUbuntuMono", "Ubuntu Mono");
+        RU.put("fontMonocraft", "Monocraft");
+        RU.put("lintAuto", "Проверять код автоматически (линтер)");
+        RU.put("lintStatusOk", "Линтер: ошибок нет");
+        RU.put("lintShort", "Линтер:");
+        RU.put("lintTap", "нажмите");
+        RU.put("backgroundRun", "Работать в фоне");
+        RU.put("bgChannelName", "Работа в фоне");
+        RU.put("bgNotificationTitle", "PyIDE");
+        RU.put("bgNotificationText", "Код выполняется в фоне...");
+        RU.put("menuItems", "Пункты меню (три точки)");
+        RU.put("menuMinOne", "Хотя бы один пункт меню должен остаться включённым");
+        RU.put("notifDenied", "Уведомления выключены: уведомление в фоне не появится");
+        RU.put("checkPipUpdates", "Проверить обновления pip");
+        RU.put("pipChecking", "Проверка обновлений pip...");
+        RU.put("pipUpToDate", "pip последней версии");
+        RU.put("pipUpdateTitle", "Обновление pip");
+        RU.put("pipUpdateQuestion", "pip %1$s → %2$s. Установить?");
+        RU.put("pipUpdateInstall", "Установить");
+        RU.put("pipUpdateDone", "pip обновлён");
+        RU.put("pipUpdateFailed", "Не удалось обновить pip: ");
+        RU.put("pipCheckFailed", "Не удалось проверить обновления pip: ");
+        RU.put("helpSecBasics", "Основное");
+        RU.put("helpSecFiles", "Файлы");
+        RU.put("helpSecEditor", "Редактор");
+        RU.put("helpSecMenu", "Меню");
+        RU.put("helpSecModes", "Режимы");
+        RU.put("helpSecPip", "PIP");
+        RU.put("helpSecSettings", "Настройки");
+        RU.put("helpSecBackground", "Фон");
+        RU.put("helpBasics",
+                "Запуск\n\n"
+                + "Напишите код в редакторе и нажмите круглую кнопку с треугольником. "
+                + "Кнопка с квадратом останавливает скрипт. Во время запуска открывается "
+                + "окно вывода. Вернуться к редактору или выводу можно через меню "
+                + "в правом верхнем углу.\n\n"
+                + "Вкладки над редактором держат открытыми несколько файлов. Нажмите "
+                + "вкладку для переключения, крестик закрывает её.\n\n"
+                + "Пример: print(\"Привет\")\n");
+        RU.put("helpFiles",
+                "Файлы\n\n"
+                + "Значок папки открывает сохранённые скрипты (.py, .pyc) и текстовые "
+                + "файлы (.txt). В меню есть Новый файл, Сохранить и Сохранить как.\n\n"
+                + "Файлы .txt открываются как обычный текст: без подсветки и без запуска.\n\n"
+                + "В окне открытия нажмите ✕ рядом с файлом, чтобы удалить его. "
+                + "Открытый удалённый файл закрывает свою вкладку.\n");
+        RU.put("helpEditor",
+                "Редактор\n\n"
+                + "Tab ставит 4 пробела, зачёркнутый Tab убирает их. Скобки и кавычки "
+                + "закрываются автоматически. Нижняя панель вставляет частые символы.\n\n"
+                + "Найти и заменить есть в меню. Отформатировать исправляет отступы "
+                + "и пробелы. Линтер (pyflakes) проверяет код во время набора и показывает "
+                + "строку статуса под редактором; нажмите на неё, чтобы увидеть все "
+                + "замечания. Выключается в Настройки > Редактор.\n\n"
+                + "Номера строк включаются в Настройки > Редактор, там же выбор "
+                + "слева или справа.\n");
+        RU.put("helpMenu",
+                "Меню справа вверху (три точки)\n\n"
+                + "Новый файл, Сохранить, Сохранить как, Найти и заменить, "
+                + "Отформатировать, Компилировать в .pyc, Справка, Настройки, "
+                + "О программе. В окне вывода есть Копировать вывод, Очистить вывод "
+                + "и Вернуться к выводу.\n\n"
+                + "В Настройки > Главное можно включать и выключать каждый пункт меню. "
+                + "Хотя бы один пункт должен остаться включённым.\n\n"
+                + "Верхняя панель всегда синяя. Справка открывается на весь экран "
+                + "и разделена на разделы.\n");
+        RU.put("helpModes",
+                "Режимы\n\n"
+                + "В левом меню есть интерпретатор (консоль Python), терминал, "
+                + "Pip и PyPIP.\n\n"
+                + "Команды терминала: help, ls, cd, cat, mkdir, rm, touch, echo, python, "
+                + "pip, pypip.\n\n"
+                + "Консоль Python выполняет код построчно.\n");
+        RU.put("helpPip",
+                "PIP\n\n"
+                + "Откройте Pip в левом меню или введите pip install <пакет> "
+                + "в терминале. pip ставит чистые Python-пакеты с PyPI.\n\n"
+                + "PyPIP — необязательное приложение-помощник: находит готовые "
+                + "Android-колёса и собирает простые C-расширения.\n\n"
+                + "В Настройки > Запуск нажмите Проверить обновления pip. Если есть "
+                + "новая версия pip, приложение спросит, устанавливать ли её.\n");
+        RU.put("helpSettings",
+                "Настройки\n\n"
+                + "Вкладки: Главное, Вид, Редактор, Запуск. Поиск находит настройки "
+                + "по названию.\n\n"
+                + "Главное: язык, всплывающие сообщения, пункты меню трёх точек.\n"
+                + "Вид: тема и шрифт.\n"
+                + "Редактор: размер шрифта, номера строк и их сторона, автодополнение, "
+                + "автозакрытие скобок, автоматический линтер.\n"
+                + "Запуск: автосохранение перед запуском, работа в фоне, архив версии "
+                + "Python, обновления pip.\n\n"
+                + "Архив версии Python — файл .tar.gz (как на сайте python.org). "
+                + "Он распаковывается, его папка Lib ставится первой в путь импорта, "
+                + "поэтому стандартная библиотека берётся из архива. Ядро "
+                + "интерпретатора остаётся встроенным.\n");
+        RU.put("helpBackground",
+                "Работа в фоне\n\n"
+                + "Включите Настройки > Запуск > Работать в фоне. Когда вы сворачиваете "
+                + "приложение, скрипт продолжает работать, а в строке состояния висит "
+                + "уведомление. Кнопка Стоп останавливает скрипт.\n\n"
+                + "Без этой настройки система может остановить скрипт, когда вы "
+                + "выходите из приложения.\n");
+        RU.put("helpText",
+                "Краткая справка по PyIDE\n\n"
+                + "ЗАПУСК: напишите код и нажмите круглую кнопку с треугольником. "
+                + "Кнопка с квадратом останавливает скрипт. Во время запуска "
+                + "открывается окно вывода. Вернуться к нему можно через меню "
+                + "в правом верхнем углу.\n\n"
+                + "ФАЙЛЫ: значок папки открывает сохранённые скрипты (.py, .pyc) "
+                + "и текстовые файлы (.txt). Вкладки над редактором позволяют "
+                + "держать открытыми несколько файлов: нажмите вкладку для "
+                + "переключения, крестик закрывает её. В меню есть Новый файл, "
+                + "Сохранить, Сохранить как, а в окне открытия — удаление файла.\n\n"
+                + "ТЕКСТ: файлы .txt открываются как обычный текст без подсветки "
+                + "и не запускаются.\n\n"
+                + "РЕДАКТОР: Tab ставит 4 пробела, зачёркнутый Tab убирает их. "
+                + "Скобки и кавычки закрываются автоматически. Нижняя панель "
+                + "вставляет частые символы. Номера строк включаются в "
+                + "Настройки > Редактор и ставятся слева или справа.\n\n"
+                + "МЕНЮ: Найти и заменить (с учётом регистра), Отформатировать, "
+                + "Проверить код линтером pyflakes, Компилировать в .pyc.\n\n"
+                + "РЕЖИМЫ: в левом меню есть Интерпретатор (консоль Python), "
+                + "Терминал, Pip и PyPIP.\n\n"
+                + "НАСТРОЙКИ: тема, язык, шрифт и размер (8–36), номера строк, "
+                + "автодополнение, автозакрытие скобок, автосохранение, "
+                + "всплывающие сообщения и архив версии Python (.zip). Архив "
+                + "распаковывается и добавляется в путь импорта; встроенный "
+                + "Python 3.15 остаётся движком. В настройках есть поиск.\n\n"
+                + "Пример: print(\"Привет\")\n");
+    }
+
+    private static String lang = "en";
+
+    public static void init(Context context) {
+        SharedPreferences prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        lang = prefs.getString(KEY_LANG, defaultLang());
+    }
+
+    public static String defaultLang() {
+        return "ru".equalsIgnoreCase(Locale.getDefault().getLanguage()) ? "ru" : "en";
+    }
+
+    public static void setLang(String value) {
+        lang = value;
+    }
+
+    public static String get(String key) {
+        Map<String, String> map = "ru".equals(lang) ? RU : EN;
+        String value = map.get(key);
+        return value != null ? value : key;
+    }
+}

@@ -1,0 +1,21 @@
+# Android / Gradle
+android-ide/.gradle/
+android-ide/build/
+android-ide/**/build/
+android-ide/local.properties
+android-ide/keystore.properties
+android-ide/*.keystore
+
+# Build artifacts
+*.apk
+*.aab
+
+# Python
+__pycache__/
+*.pyc
+
+# IDE / OS
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
