@@ -1,6 +1,7 @@
 {
-  "protocol": 1,
+  "protocol": 2,
   "python": "315",
+  "cache_limit_mb": 500,
   "indexes": [
     {"type": "pypi_json", "url": "https://pypi.org/pypi/{name}/json"},
     {"type": "html_listing", "url": "https://chaquo.com/pypi-13.1/{name}/"},

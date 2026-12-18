@@ -22,16 +22,19 @@ HELP = """Commands:
   python <file> [args] run a .py or .pyc file
   python -c <code>     run code
   pip <args>           pip (install, uninstall, list, show, freeze...)
-  pypip <cmd>          PyPIP helper (status, resolve, install, clear)
+  pypip <cmd>          PyPIP helper (status, search, resolve, install, rollback, clear)
   exit                 leave the terminal
 """
 
 PYPIP_HELP = """Commands:
-  pypip status            show the PyPIP helper state
+  pypip status            show helper state, cache size and capabilities
+  pypip search <pkg>      list Android-compatible versions of a package
+  pypip versions <pkg>    same as search
   pypip resolve <pkg>     find and download an Android wheel
   pypip install <pkg>...  install packages (with dependencies) via PyPIP;
                           builds C extensions from source when no wheel exists
-  pypip clear             clear the PyPIP wheel cache
+  pypip rollback <pkg>    reinstall the previous version from the local cache
+  pypip clear             clear the PyPIP wheel and index cache
 """
 
 
@@ -223,7 +226,7 @@ def _run_pypip(args, pylib, bridge, out):
         out.write(PYPIP_HELP)
         return 0
     sub = args[0]
-    if sub == "status":
+    if sub == "status" or sub == "doctor":
         info = pypip.hello(bridge)
         if not info or not info.get("ok"):
             detail = ""
@@ -233,6 +236,9 @@ def _run_pypip(args, pylib, bridge, out):
             return 1
         out.write("PyPIP helper: %s (protocol %s)\n"
                   % (info.get("version", "?"), info.get("protocol", "?")))
+        caps = info.get("capabilities")
+        if isinstance(caps, list):
+            out.write("Capabilities: %s\n" % ", ".join(str(c) for c in caps))
         out.write("Python tag: %s, ABI: %s, API: %s\n"
                   % (pypip.python_tag(), pypip.device_abi(), pypip.device_api()))
         if info.get("compiler"):
@@ -240,7 +246,39 @@ def _run_pypip(args, pylib, bridge, out):
                       % pypip.python_tag())
         else:
             out.write("C compiler: not included\n")
+        st = pypip.stats(bridge)
+        if st and st.get("ok"):
+            size_mb = float(st.get("size", 0)) / (1024.0 * 1024.0)
+            out.write("Wheel cache: %s wheel(s), %.1f MB of %s MB\n"
+                      % (st.get("wheels", 0), size_mb, st.get("limit_mb", "?")))
+            out.write("Index cache: %s page(s) (ETag)\n"
+                      % st.get("index_entries", 0))
         out.write("Cache: %s\n" % info.get("cache", "?"))
+        warn = pypip.helper_update_hint(info)
+        if warn:
+            out.write(warn)
+        return 0
+    if sub == "search" or sub == "versions":
+        if len(args) < 2:
+            out.write("Usage: pypip search <package>\n")
+            return 1
+        name = args[1]
+        res = pypip.versions(bridge, name)
+        if not res or not res.get("ok"):
+            out.write("[PyPIP] %s\n" % (res or {}).get("error", "no reply from PyPIP"))
+            return 1
+        rows = res.get("versions") or []
+        if not rows:
+            out.write("No Android wheels found for %s (Python %s, ABI %s, API %s)\n"
+                      % (name, pypip.python_tag(), pypip.device_abi(),
+                         pypip.device_api()))
+            return 0
+        out.write("Android wheels for %s (Python %s, ABI %s):\n"
+                  % (name, pypip.python_tag(), pypip.device_abi()))
+        for row in rows:
+            out.write("  %-14s %-7s %s\n"
+                      % (row.get("version", "?"), row.get("kind", "?"),
+                         row.get("filename", "")))
         return 0
     if sub == "resolve":
         if len(args) < 2:
@@ -254,6 +292,19 @@ def _run_pypip(args, pylib, bridge, out):
             return 1
         out.write("[PyPIP] %s %s -> %s\n"
                   % (name, res.get("version", "?"), res.get("file", "?")))
+        if res.get("index"):
+            out.write("[PyPIP] Source: %s (%s wheel)\n"
+                      % (res.get("index"), res.get("kind", "?")))
+        return 0
+    if sub == "rollback":
+        if len(args) < 2:
+            out.write("Usage: pypip rollback <package>\n")
+            return 1
+        ok, detail = pypip.rollback(args[1], pylib, out)
+        if not ok:
+            out.write("[PyPIP] %s\n" % detail)
+            return 1
+        out.write("[PyPIP] Rolled back %s to %s\n" % (args[1], detail))
         return 0
     if sub == "install":
         if len(args) < 2:
@@ -273,7 +324,9 @@ def _run_pypip(args, pylib, bridge, out):
         if not res or not res.get("ok"):
             out.write("[PyPIP] %s\n" % (res or {}).get("error", "no reply from PyPIP"))
             return 1
-        out.write("[PyPIP] Removed %s cached wheel(s).\n" % res.get("removed", 0))
+        out.write("[PyPIP] Removed %s cached item(s), freed %.1f MB.\n"
+                  % (res.get("removed", 0),
+                     float(res.get("freed", 0)) / (1024.0 * 1024.0)))
         return 0
     out.write("pypip: unknown command %r. Type 'pypip help'.\n" % sub)
     return 1

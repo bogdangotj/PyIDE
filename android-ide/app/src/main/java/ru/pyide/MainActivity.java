@@ -276,6 +276,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private Button quickRedo;
 
     private boolean updateChecking = false;
+    private boolean pypipChecking = false;
     private final Runnable autoUpdateTask = () -> checkForUpdates(false);
 
     private LinearLayout settingsOverlay;
@@ -2574,6 +2575,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         all.add(new SettingSpec("run", L.get("tabRun"), L.get("checkPipUpdates"),
                 "pip update upgrade обновления обновить проверить pip",
                 buildPipUpdateControl()));
+        all.add(new SettingSpec("run", L.get("tabRun"), L.get("pypipSection"),
+                "pypip helper helper update обновления помощник проверить обновить",
+                buildPypipUpdateControl()));
 
         String lastSection = "";
         boolean any = false;
@@ -3371,6 +3375,74 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         return settingBox(L.get("checkPipUpdates"), box);
     }
 
+    private View buildPypipUpdateControl() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        String installed = PypipClient.installedVersion(this);
+        TextView info = new TextView(this);
+        info.setText(installed != null
+                ? String.format(L.get("pypipInstalled"), installed) + "\n"
+                    + L.get("pypipUpdateNeeded")
+                : L.get("pypipMissing"));
+        info.setTextSize(13);
+        info.setTextColor(theme.labelText);
+        info.setPadding(0, 0, 0, px(6));
+        box.addView(info);
+        Button check = dialogButton(L.get("checkPypipUpdates"), theme.accent,
+                () -> checkPypipUpdates(true));
+        check.setSingleLine(true);
+        box.addView(check, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return settingBox(L.get("pypipSection"), box);
+    }
+
+    private void checkPypipUpdates(boolean manual) {
+        if (pypipChecking) {
+            if (manual) {
+                toast(L.get("pypipChecking"));
+            }
+            return;
+        }
+        String installed = PypipClient.installedVersion(this);
+        if (installed == null) {
+            toast(L.get("pypipNotInstalled"));
+            return;
+        }
+        pypipChecking = true;
+        if (manual) {
+            toast(L.get("pypipChecking"));
+        }
+        new Thread(() -> {
+            UpdateChecker.Result res = UpdateChecker.fetchLatestPypip();
+            runOnUiThread(() -> {
+                pypipChecking = false;
+                handlePypipUpdateResult(installed, res, manual);
+            });
+        }, "pyide-pypip-update").start();
+    }
+
+    private void handlePypipUpdateResult(String installed, UpdateChecker.Result res,
+                                         boolean manual) {
+        if (res.error != null) {
+            if (manual) {
+                toast(L.get("updateCheckFailed") + res.error);
+            }
+            return;
+        }
+        int cmp = UpdateChecker.compareVersions(res.version, installed);
+        if (cmp > 0) {
+            showReleaseDialog(L.get("pypipUpdateTitle"), installed, res);
+        } else if (cmp == 0) {
+            if (manual) {
+                toast(String.format(L.get("pypipUpToDate"), installed));
+            }
+        } else {
+            if (manual) {
+                toast(String.format(L.get("pypipLocalNewer"), installed, res.version));
+            }
+        }
+    }
+
     private void checkPipUpdates() {
         toast(L.get("pipChecking"));
         new Thread(() -> {
@@ -3646,8 +3718,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         studio.setPadding(0, 0, 0, px(10));
         layout.addView(studio);
 
-        String versionName = "1.7";
-        long versionCode = 10;
+        String versionName = "1.7.1";
+        long versionCode = 11;
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             versionName = pi.versionName;
@@ -3679,6 +3751,13 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         updatesBtn.setSingleLine(true);
         infoButtons.addView(updatesBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        Button pypipUpdatesBtn = dialogButton(L.get("checkPypipUpdates"), theme.accent,
+                () -> checkPypipUpdates(true));
+        pypipUpdatesBtn.setSingleLine(true);
+        LinearLayout.LayoutParams pypipLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pypipLp.topMargin = px(4);
+        infoButtons.addView(pypipUpdatesBtn, pypipLp);
         Button licensesBtn = dialogButton(L.get("infoLicenses"), theme.accent, this::showLicenses);
         licensesBtn.setSingleLine(true);
         LinearLayout.LayoutParams licensesLp = new LinearLayout.LayoutParams(
@@ -3879,7 +3958,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.7";
+            return "1.7.1";
         }
     }
 
@@ -3928,8 +4007,12 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     }
 
     private void showUpdateDialog(String localVersion, UpdateChecker.Result res) {
+        showReleaseDialog(L.get("updateAvailableTitle"), localVersion, res);
+    }
+
+    private void showReleaseDialog(String title, String localVersion, UpdateChecker.Result res) {
         LinearLayout layout = dialogContent();
-        layout.addView(dialogTitle(L.get("updateAvailableTitle")));
+        layout.addView(dialogTitle(title));
         String notes = res.notes == null ? "" : res.notes.trim();
         if (notes.length() > 1500) {
             notes = notes.substring(0, 1500) + "…";
@@ -3976,12 +4059,13 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             return;
         }
         try {
-            String fileName = "PyIDE-" + res.version + ".apk";
+            String prefix = res.isPypip ? "PyPIP-" : "PyIDE-";
+            String fileName = prefix + res.version + ".apk";
             DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(res.apkUrl));
             req.setMimeType("application/vnd.android.package-archive");
             req.setTitle(fileName);
-            req.setDescription("PyIDE " + res.version);
+            req.setDescription(prefix.replace("-", "") + " " + res.version);
             req.setNotificationVisibility(
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalFilesDir(this,

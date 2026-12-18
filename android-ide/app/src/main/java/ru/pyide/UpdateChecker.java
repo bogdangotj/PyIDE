@@ -9,13 +9,17 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
-/** Reads the latest PyIDE release from GitHub. */
+/** Reads PyIDE and PyPIP releases from GitHub. */
 public final class UpdateChecker {
     private static final String RELEASES_API =
             "https://api.github.com/repos/bogdangotj/PyIDE/releases?per_page=30";
-    private static final java.util.regex.Pattern VERSION_TAG =
-            java.util.regex.Pattern.compile("^[vV]?\\d+(?:\\.\\d+)*$");
+    private static final Pattern VERSION_TAG =
+            Pattern.compile("^[vV]?\\d+(?:\\.\\d+)*$");
+    private static final Pattern PYPIP_TAG =
+            Pattern.compile("^[pP][yY][pP][iI][pP]-[vV]?(\\d+(?:\\.\\d+)*)$");
 
     public static final class Result {
         public String version = "";
@@ -23,13 +27,25 @@ public final class UpdateChecker {
         public String apkUrl = "";
         public String pageUrl = "";
         public String error = null;
+        public boolean isPypip = false;
     }
 
     private UpdateChecker() {
     }
 
+    /** Latest PyIDE release (tags like v1.7). */
     public static Result fetchLatest() {
+        return fetchRelease(false);
+    }
+
+    /** Latest PyPIP release (tags like pypip-v3.0). */
+    public static Result fetchLatestPypip() {
+        return fetchRelease(true);
+    }
+
+    private static Result fetchRelease(boolean pypip) {
         Result out = new Result();
+        out.isPypip = pypip;
         HttpURLConnection conn = null;
         try {
             URL url = new URL(RELEASES_API);
@@ -53,31 +69,38 @@ public final class UpdateChecker {
             }
             JSONArray releases = new JSONArray(sb.toString());
             JSONObject obj = null;
+            String version = "";
             for (int r = 0; r < releases.length(); r++) {
                 JSONObject rel = releases.optJSONObject(r);
                 if (rel == null || rel.optBoolean("draft", false)
                         || rel.optBoolean("prerelease", false)) {
                     continue;
                 }
-                String relTag = rel.optString("tag_name", "").trim();
-                if (VERSION_TAG.matcher(relTag).matches()) {
+                String tag = rel.optString("tag_name", "").trim();
+                if (pypip) {
+                    Matcher m = PYPIP_TAG.matcher(tag);
+                    if (m.matches()) {
+                        obj = rel;
+                        version = m.group(1);
+                        break;
+                    }
+                } else if (VERSION_TAG.matcher(tag).matches()) {
                     obj = rel;
+                    version = tag.startsWith("v") || tag.startsWith("V")
+                            ? tag.substring(1) : tag;
                     break;
                 }
             }
             if (obj == null) {
-                out.error = "no PyIDE release";
+                out.error = pypip ? "no PyPIP release" : "no PyIDE release";
                 return out;
             }
-            String tag = obj.optString("tag_name", "").trim();
-            if (tag.startsWith("v") || tag.startsWith("V")) {
-                tag = tag.substring(1);
-            }
-            out.version = tag;
+            out.version = version;
             out.notes = obj.optString("body", "").trim();
             out.pageUrl = obj.optString("html_url", "");
             JSONArray assets = obj.optJSONArray("assets");
             if (assets != null) {
+                String prefer = pypip ? "pypip" : "pyide";
                 String fallback = "";
                 for (int i = 0; i < assets.length(); i++) {
                     JSONObject asset = assets.optJSONObject(i);
@@ -93,7 +116,7 @@ public final class UpdateChecker {
                     if (fallback.isEmpty()) {
                         fallback = urlStr;
                     }
-                    if (lower.contains("pyide")) {
+                    if (lower.contains(prefer)) {
                         out.apkUrl = urlStr;
                         break;
                     }

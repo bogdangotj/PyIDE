@@ -42,15 +42,21 @@ final class WheelRepo {
         String build = "";
     }
 
+    private static final String USER_AGENT = "PyPIP/3.0 (Android)";
+    private static final long INDEX_TTL_MS = 60L * 60L * 1000L;
+
     private final Context context;
     private final File cacheDir;
+    private final File indexCacheDir;
     private String pythonTag = "315";
+    private long cacheLimitMb = 500;
     private final List<JSONObject> indexes = new ArrayList<>();
 
     WheelRepo(Context context) {
         this.context = context.getApplicationContext();
         this.cacheDir = new File(this.context.getFilesDir(), "wheels");
         this.cacheDir.mkdirs();
+        this.indexCacheDir = new File(this.cacheDir, "index");
         loadConfig();
     }
 
@@ -68,6 +74,7 @@ final class WheelRepo {
                 if (cfg.has("python")) {
                     pythonTag = cfg.optString("python", "315");
                 }
+                cacheLimitMb = Math.max(50L, cfg.optLong("cache_limit_mb", 500L));
                 JSONArray list = cfg.optJSONArray("indexes");
                 if (list != null) {
                     for (int i = 0; i < list.length(); i++) {
@@ -108,7 +115,11 @@ final class WheelRepo {
             String wantAbi = normalizeAbi(abi);
             String wantVersion = requestedVersion(versionReq);
 
+            String matchedIndex = "cache";
             Candidate best = pickBest(cachedCandidates(wantDist, wantVersion, wantAbi, api), py);
+            if (best != null) {
+                best.url = new File(cacheDir, best.filename).getAbsolutePath();
+            }
             if (best == null) {
                 List<Candidate> all = new ArrayList<>();
                 List<String> tried = new ArrayList<>();
@@ -126,6 +137,7 @@ final class WheelRepo {
                     }
                     best = pickBest(all, py);
                     if (best != null) {
+                        matchedIndex = url;
                         break;
                     }
                 }
@@ -133,23 +145,35 @@ final class WheelRepo {
                     return res.put("ok", false)
                             .put("error", "No compatible Android wheel for " + name
                                     + (versionReq == null || versionReq.isEmpty() ? "" : " " + versionReq)
-                                    + " (Python " + py + ", ABI " + abi + ")")
+                                    + " (Python " + py + ", ABI " + abi + ", API " + api + ")")
                             .put("tried", new JSONArray(tried));
                 }
                 File target = new File(cacheDir, best.filename);
-                download(best.url, target, best.sha256);
+                if (!best.url.startsWith("file:") && new File(best.url).isFile()) {
+                    target = new File(best.url);
+                } else {
+                    download(best.url, target, best.sha256);
+                }
                 best = candidateFromFile(target, wantDist, wantVersion, wantAbi, api, py);
                 if (best == null) {
                     return res.put("ok", false).put("error", "Downloaded wheel is not compatible");
                 }
+                best.url = target.getAbsolutePath();
+                pruneCache();
             }
             File file = new File(cacheDir, best.filename);
+            if (!file.isFile() && best.url != null) {
+                file = new File(best.url);
+            }
+            touch(file);
             return res.put("ok", true)
                     .put("file", file.getAbsolutePath())
                     .put("filename", best.filename)
                     .put("version", best.version)
                     .put("abi", wantAbi)
                     .put("api", api)
+                    .put("index", matchedIndex)
+                    .put("kind", best.score >= 3 ? "native" : "pure")
                     .put("sha256", sha256File(file));
         } catch (Exception exc) {
             try {
@@ -164,15 +188,53 @@ final class WheelRepo {
         JSONObject res = new JSONObject();
         try {
             JSONArray arr = new JSONArray();
+            long total = 0;
             File[] files = cacheDir.listFiles();
             if (files != null) {
                 for (File f : files) {
                     if (f.isFile() && f.getName().endsWith(".whl")) {
                         arr.put(f.getName());
+                        total += f.length();
                     }
                 }
             }
-            return res.put("ok", true).put("wheels", arr);
+            return res.put("ok", true).put("wheels", arr)
+                    .put("count", arr.length()).put("size", total);
+        } catch (Exception exc) {
+            return res;
+        }
+    }
+
+    JSONObject stats() {
+        JSONObject res = new JSONObject();
+        try {
+            File[] files = cacheDir.listFiles();
+            int wheels = 0;
+            long wheelBytes = 0;
+            if (files != null) {
+                for (File f : files) {
+                    if (f.isFile() && f.getName().endsWith(".whl")) {
+                        wheels++;
+                        wheelBytes += f.length();
+                    }
+                }
+            }
+            int indexEntries = 0;
+            File[] idx = indexCacheDir.listFiles();
+            if (idx != null) {
+                for (File f : idx) {
+                    if (f.isFile() && f.getName().endsWith(".body")) {
+                        indexEntries++;
+                    }
+                }
+            }
+            return res.put("ok", true)
+                    .put("wheels", wheels)
+                    .put("size", wheelBytes)
+                    .put("limit_mb", cacheLimitMb)
+                    .put("limit", cacheLimitMb * 1024L * 1024L)
+                    .put("index_entries", indexEntries)
+                    .put("cache", cacheDir.getAbsolutePath());
         } catch (Exception exc) {
             return res;
         }
@@ -182,17 +244,148 @@ final class WheelRepo {
         JSONObject res = new JSONObject();
         try {
             int count = 0;
+            long freed = 0;
             File[] files = cacheDir.listFiles();
             if (files != null) {
                 for (File f : files) {
-                    if (f.delete()) {
-                        count++;
+                    freed += deleteTree(f);
+                    count++;
+                }
+            }
+            cacheDir.mkdirs();
+            return res.put("ok", true).put("removed", count).put("freed", freed);
+        } catch (Exception exc) {
+            return res;
+        }
+    }
+
+    private static long deleteTree(File file) {
+        long bytes = 0;
+        if (file.isDirectory()) {
+            File[] children = file.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    bytes += deleteTree(child);
+                }
+            }
+        } else {
+            bytes += file.length();
+        }
+        file.delete();
+        return bytes;
+    }
+
+    private void touch(File file) {
+        if (file != null && file.isFile()) {
+            file.setLastModified(System.currentTimeMillis());
+        }
+    }
+
+    /** Removes the least recently used wheels until the cache fits its limit. */
+    private void pruneCache() {
+        File[] files = cacheDir.listFiles();
+        if (files == null) {
+            return;
+        }
+        List<File> wheels = new ArrayList<>();
+        long total = 0;
+        for (File f : files) {
+            if (f.isFile() && f.getName().endsWith(".whl")) {
+                wheels.add(f);
+                total += f.length();
+            }
+        }
+        long limit = cacheLimitMb * 1024L * 1024L;
+        if (total <= limit) {
+            return;
+        }
+        wheels.sort((a, b) -> Long.compare(a.lastModified(), b.lastModified()));
+        for (File f : wheels) {
+            if (total <= limit) {
+                break;
+            }
+            long size = f.length();
+            if (f.delete()) {
+                total -= size;
+            }
+        }
+    }
+
+    // ---- Available versions / search ----
+
+    JSONObject versions(String name, String abi, int api, String py) {
+        JSONObject res = new JSONObject();
+        try {
+            if (name == null || name.trim().isEmpty()) {
+                return res.put("ok", false).put("error", "Package name is empty");
+            }
+            if (py == null || py.isEmpty()) {
+                py = pythonTag;
+            }
+            String wantDist = normalize(name);
+            String wantAbi = normalizeAbi(abi);
+            String url = "https://pypi.org/pypi/" + name.trim().toLowerCase(Locale.ROOT) + "/json";
+            JSONObject root = new JSONObject(getTextCached(url));
+            JSONObject releases = root.optJSONObject("releases");
+            JSONArray out = new JSONArray();
+            List<String> seen = new ArrayList<>();
+            if (releases != null) {
+                for (java.util.Iterator<String> it = releases.keys(); it.hasNext(); ) {
+                    String ver = it.next();
+                    JSONArray files = releases.optJSONArray(ver);
+                    if (files == null) {
+                        continue;
+                    }
+                    List<Candidate> list = new ArrayList<>();
+                    for (int i = 0; i < files.length(); i++) {
+                        JSONObject entry = files.optJSONObject(i);
+                        if (entry == null || entry.optBoolean("yanked", false)) {
+                            continue;
+                        }
+                        String filename = entry.optString("filename", "");
+                        Candidate c = parseCandidate(filename);
+                        if (c == null) {
+                            continue;
+                        }
+                        if (!normalize(filename.substring(0, filename.indexOf('-'))).equals(wantDist)) {
+                            continue;
+                        }
+                        List<Candidate> probe = new ArrayList<>();
+                        if (!matchesPlatform(c, wantAbi, api, probe)) {
+                            continue;
+                        }
+                        list.add(c);
+                    }
+                    Candidate best = pickBest(list, py);
+                    if (best != null) {
+                        JSONObject row = new JSONObject();
+                        row.put("version", ver);
+                        row.put("filename", best.filename);
+                        row.put("kind", best.score >= 3 ? "native" : "pure");
+                        out.put(row);
+                        seen.add(ver);
                     }
                 }
             }
-            return res.put("ok", true).put("removed", count);
+            // Sort newest first.
+            List<JSONObject> sorted = new ArrayList<>();
+            for (int i = 0; i < out.length(); i++) {
+                sorted.add(out.getJSONObject(i));
+            }
+            sorted.sort((a, b) -> compareVersions(b.optString("version", ""),
+                    a.optString("version", "")));
+            JSONArray ordered = new JSONArray();
+            for (int i = 0; i < sorted.size() && i < 40; i++) {
+                ordered.put(sorted.get(i));
+            }
+            return res.put("ok", true).put("name", name).put("python", py)
+                    .put("abi", wantAbi).put("api", api).put("versions", ordered);
         } catch (Exception exc) {
-            return res;
+            try {
+                return res.put("ok", false).put("error", String.valueOf(exc.getMessage()));
+            } catch (Exception ignored) {
+                return res;
+            }
         }
     }
 
@@ -205,7 +398,7 @@ final class WheelRepo {
                 return res.put("ok", false).put("error", "Package name is empty");
             }
             String url = "https://pypi.org/pypi/" + name.trim().toLowerCase(Locale.ROOT) + "/json";
-            JSONObject root = new JSONObject(getText(url));
+            JSONObject root = new JSONObject(getTextCached(url));
             String want = requestedVersion(versionReq);
             JSONArray files;
             if (want != null) {
@@ -332,7 +525,7 @@ final class WheelRepo {
 
     private void collectFromPypi(String url, String wantDist, String wantVersion,
                                  String wantAbi, int api, List<Candidate> out) throws Exception {
-        JSONObject root = new JSONObject(getText(url));
+        JSONObject root = new JSONObject(getTextCached(url));
         JSONArray files = null;
         JSONObject releases = root.optJSONObject("releases");
         if (wantVersion != null && releases != null && releases.has(wantVersion)) {
@@ -384,7 +577,7 @@ final class WheelRepo {
 
     private void collectFromListing(String url, String wantDist, String wantVersion,
                                     String wantAbi, int api, List<Candidate> out) throws Exception {
-        String base = getText(url);
+        String base = getTextCached(url);
         Matcher m = HREF_WHEEL.matcher(base);
         URL baseUrl = new URL(url);
         while (m.find()) {
@@ -507,12 +700,112 @@ final class WheelRepo {
 
     // ---- Network ----
 
+    private static String urlHash(String url) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            return hex(md.digest(url.getBytes(StandardCharsets.UTF_8)));
+        } catch (Exception exc) {
+            return Integer.toHexString(url.hashCode());
+        }
+    }
+
+    private static String readAll(File file) throws Exception {
+        try (InputStream in = new FileInputStream(file)) {
+            ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+            byte[] chunk = new byte[8192];
+            int n;
+            while ((n = in.read(chunk)) > 0) {
+                buffer.write(chunk, 0, n);
+            }
+            return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+        }
+    }
+
+    private static void writeAll(File file, String text) throws Exception {
+        try (FileOutputStream out = new FileOutputStream(file)) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** Fetches a text index with ETag caching. Uses the cache when offline. */
+    private String getTextCached(String url) throws Exception {
+        if (!indexCacheDir.isDirectory()) {
+            indexCacheDir.mkdirs();
+        }
+        String hash = urlHash(url);
+        File bodyFile = new File(indexCacheDir, hash + ".body");
+        File metaFile = new File(indexCacheDir, hash + ".meta");
+        String etag = "";
+        long savedAt = 0L;
+        String cached = null;
+        if (bodyFile.isFile()) {
+            try {
+                cached = readAll(bodyFile);
+            } catch (Exception ignored) {
+            }
+        }
+        if (metaFile.isFile()) {
+            try {
+                String[] lines = readAll(metaFile).split("\\n", 2);
+                etag = lines.length > 0 ? lines[0].trim() : "";
+                savedAt = lines.length > 1 ? Long.parseLong(lines[1].trim()) : 0L;
+            } catch (Exception ignored) {
+            }
+        }
+        if (cached != null && System.currentTimeMillis() - savedAt < INDEX_TTL_MS) {
+            return cached;
+        }
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(20000);
+            conn.setReadTimeout(60000);
+            conn.setInstanceFollowRedirects(true);
+            conn.setRequestProperty("User-Agent", USER_AGENT);
+            if (!etag.isEmpty()) {
+                conn.setRequestProperty("If-None-Match", etag);
+            }
+            int code = conn.getResponseCode();
+            if (code == 304 && cached != null) {
+                writeAll(metaFile, etag + "\n" + System.currentTimeMillis());
+                return cached;
+            }
+            if (code != 200) {
+                throw new Exception("HTTP " + code + " for " + url);
+            }
+            String text;
+            try (InputStream in = conn.getInputStream()) {
+                ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+                byte[] chunk = new byte[8192];
+                int n;
+                while ((n = in.read(chunk)) > 0) {
+                    buffer.write(chunk, 0, n);
+                }
+                text = new String(buffer.toByteArray(), StandardCharsets.UTF_8);
+            }
+            String newTag = conn.getHeaderField("ETag");
+            writeAll(bodyFile, text);
+            writeAll(metaFile, (newTag != null ? newTag : "") + "\n"
+                    + System.currentTimeMillis());
+            return text;
+        } catch (Exception exc) {
+            if (cached != null && savedAt > 0L) {
+                return cached;
+            }
+            throw exc;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
     private String getText(String url) throws Exception {
         HttpURLConnection conn = (HttpURLConnection) new URL(url).openConnection();
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(60000);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "PyPIP/1.0 (Android)");
+        conn.setRequestProperty("User-Agent", USER_AGENT);
         try {
             int code = conn.getResponseCode();
             if (code != 200) {
@@ -538,7 +831,7 @@ final class WheelRepo {
         conn.setConnectTimeout(20000);
         conn.setReadTimeout(180000);
         conn.setInstanceFollowRedirects(true);
-        conn.setRequestProperty("User-Agent", "PyPIP/1.0 (Android)");
+        conn.setRequestProperty("User-Agent", USER_AGENT);
         MessageDigest md = MessageDigest.getInstance("SHA-256");
         try {
             int code = conn.getResponseCode();

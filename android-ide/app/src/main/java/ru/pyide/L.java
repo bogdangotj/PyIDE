@@ -228,6 +228,15 @@ public class L {
         EN.put("updateOpenedPage", "Opening download page...");
         EN.put("updateNoApk", "No APK in the release, opening the release page");
         EN.put("updateBodyEmpty", "No changelog for this release.");
+        EN.put("pypipSection", "PyPIP helper");
+        EN.put("checkPypipUpdates", "Check PyPIP updates");
+        EN.put("pypipChecking", "Checking PyPIP updates...");
+        EN.put("pypipNotInstalled", "PyPIP helper is not installed");
+        EN.put("pypipUpToDate", "PyPIP is up to date (%1$s)");
+        EN.put("pypipLocalNewer", "Installed PyPIP %1$s is newer than on GitHub (%2$s)");
+        EN.put("pypipUpdateTitle", "PyPIP update");
+        EN.put("pypipInstalled", "Installed: %1$s");
+        EN.put("pypipUpdateNeeded", "PyIDE 1.7.1 works best with PyPIP 3.0.");
         EN.put("helpUpdates",
                 "Updates\n\n"
                 + "PyIDE checks GitHub for a new release when it starts, no more than "
@@ -289,9 +298,15 @@ public class L {
                 + "Use the Pip item in the left menu or type pip install <package> in the "
                 + "terminal. pip installs pure-Python packages from PyPI.\n\n"
                 + "PyPIP is an optional helper app that finds prebuilt Android wheels "
-                + "and builds simple C extensions.\n\n"
-                + "In Settings > Run tap Check for pip updates. If a new pip version "
-                + "exists, the app asks you to install it or not.\n");
+                + "and builds simple C extensions. PyPIP 3.0 adds a wheel cache "
+                + "limit, an index cache, version search, local rollback and faster "
+                + "installs.\n\n"
+                + "Terminal PyPIP commands: pypip status (state, cache, capabilities), "
+                + "pypip search <pkg> or pypip versions <pkg>, pypip resolve <pkg>, "
+                + "pypip install <pkg>..., pypip rollback <pkg>, pypip clear.\n\n"
+                + "In Settings > Run tap Check for pip updates. The same tab has "
+                + "Check PyPIP updates: it compares the installed helper with the "
+                + "latest PyPIP release on GitHub and offers to download it.\n");
         EN.put("helpSettings",
                 "Settings\n\n"
                 + "Tabs: General, Appearance, Editor, Run. The search field finds settings "
@@ -537,6 +552,15 @@ public class L {
         RU.put("updateOpenedPage", "Открываю страницу загрузки...");
         RU.put("updateNoApk", "В релизе нет APK, открываю страницу релиза");
         RU.put("updateBodyEmpty", "Для этого релиза нет списка изменений.");
+        RU.put("pypipSection", "Помощник PyPIP");
+        RU.put("checkPypipUpdates", "Проверить обновления PyPIP");
+        RU.put("pypipChecking", "Проверка обновлений PyPIP...");
+        RU.put("pypipNotInstalled", "Помощник PyPIP не установлен");
+        RU.put("pypipUpToDate", "PyPIP последней версии (%1$s)");
+        RU.put("pypipLocalNewer", "Установлен PyPIP %1$s — новее, чем на GitHub (%2$s)");
+        RU.put("pypipUpdateTitle", "Обновление PyPIP");
+        RU.put("pypipInstalled", "Установлен: %1$s");
+        RU.put("pypipUpdateNeeded", "PyIDE 1.7.1 лучше всего работает с PyPIP 3.0.");
         RU.put("helpUpdates",
                 "Обновления\n\n"
                 + "При запуске PyIDE проверяет на GitHub новый релиз, не чаще одного "
@@ -601,9 +625,17 @@ public class L {
                 + "Откройте Pip в левом меню или введите pip install <пакет> "
                 + "в терминале. pip ставит чистые Python-пакеты с PyPI.\n\n"
                 + "PyPIP — необязательное приложение-помощник: находит готовые "
-                + "Android-колёса и собирает простые C-расширения.\n\n"
-                + "В Настройки > Запуск нажмите Проверить обновления pip. Если есть "
-                + "новая версия pip, приложение спросит, устанавливать ли её.\n");
+                + "Android-колёса и собирает простые C-расширения. PyPIP 3.0 "
+                + "добавляет лимит кэша колёс, кэш индексов, поиск версий, откат "
+                + "на прошлую версию и более быструю установку.\n\n"
+                + "Команды терминала: pypip status (состояние, кэш, возможности), "
+                + "pypip search <пакет> или pypip versions <пакет>, pypip resolve "
+                + "<пакет>, pypip install <пакет>..., pypip rollback <пакет>, "
+                + "pypip clear.\n\n"
+                + "В Настройки > Запуск нажмите Проверить обновления pip. Там же "
+                + "есть Проверить обновления PyPIP: приложение сравнит установленный "
+                + "помощник с последним релизом PyPIP на GitHub и предложит скачать "
+                + "новый.\n");
         RU.put("helpSettings",
                 "Настройки\n\n"
                 + "Вкладки: Главное, Вид, Редактор, Запуск. Поиск находит настройки "

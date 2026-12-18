@@ -21,8 +21,12 @@ import java.io.File;
  */
 public class PypipService extends Service {
 
-    public static final String VERSION = "2.0";
-    public static final int PROTOCOL = 1;
+    public static final String VERSION = "3.0";
+    public static final int PROTOCOL = 2;
+    private static final String[] CAPABILITIES = {
+            "resolve", "source", "versions", "search", "stats", "clear", "list",
+            "toolchain", "cache_limit", "lru", "etag_cache"
+    };
     private static final String IDE_PACKAGE = "ru.pyide";
     private static final String DESCRIPTOR = "ru.pypip.IPypip";
 
@@ -119,15 +123,24 @@ public class PypipService extends Service {
                 for (String abi : Build.SUPPORTED_ABIS) {
                     abis.put(abi);
                 }
+                JSONArray caps = new JSONArray();
+                for (String cap : CAPABILITIES) {
+                    caps.put(cap);
+                }
+                JSONObject st = repo.stats();
                 return res.put("ok", true)
                         .put("name", "PyPIP")
                         .put("version", VERSION)
                         .put("protocol", PROTOCOL)
+                        .put("capabilities", caps)
                         .put("python", repo.pythonTag())
                         .put("abis", abis)
                         .put("sdk", Build.VERSION.SDK_INT)
                         .put("compiler", true)
                         .put("cache", repo.cacheDir().getAbsolutePath())
+                        .put("wheels", st.optInt("wheels", 0))
+                        .put("cache_size", st.optLong("size", 0))
+                        .put("cache_limit_mb", st.optLong("limit_mb", 500))
                         .toString();
             }
             if ("toolchain".equals(op)) {
@@ -195,6 +208,19 @@ public class PypipService extends Service {
                 int api = req.optInt("api", Build.VERSION.SDK_INT);
                 String py = req.optString("python", repo.pythonTag());
                 return repo.resolve(name, version, abi, api, py).toString();
+            }
+            if ("versions".equals(op) || "search".equals(op)) {
+                String name = req.optString("name", "");
+                String abi = req.optString("abi", "");
+                if (abi.isEmpty() && Build.SUPPORTED_ABIS.length > 0) {
+                    abi = Build.SUPPORTED_ABIS[0];
+                }
+                int api = req.optInt("api", Build.VERSION.SDK_INT);
+                String py = req.optString("python", repo.pythonTag());
+                return repo.versions(name, abi, api, py).toString();
+            }
+            if ("stats".equals(op)) {
+                return repo.stats().toString();
             }
             if ("list".equals(op)) {
                 return repo.listCache().toString();

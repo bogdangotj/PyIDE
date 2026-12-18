@@ -15,9 +15,12 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import zipfile
 
 _DEFAULT_API = 30
+MIN_PROTOCOL = 2
+RECOMMENDED_VERSION = "3.0"
 
 
 def normalize(name):
@@ -41,6 +44,9 @@ def device_abi():
 
 
 _helper_sdk = [0]
+_helper_protocol = [0]
+_helper_version = [""]
+_helper_caps = [set()]
 
 
 def device_api():
@@ -83,7 +89,36 @@ def hello(bridge):
                 _helper_sdk[0] = sdk
         except BaseException:
             pass
+        try:
+            _helper_protocol[0] = int(info.get("protocol") or 0)
+        except BaseException:
+            _helper_protocol[0] = 0
+        _helper_version[0] = str(info.get("version") or "")
+        caps = info.get("capabilities")
+        _helper_caps[0] = set(caps) if isinstance(caps, list) else set()
     return info
+
+
+def helper_cap(name):
+    return name in _helper_caps[0]
+
+
+def helper_update_hint(info=None):
+    """Return a warning when the helper is older than the supported version."""
+    data = info if isinstance(info, dict) else {}
+    version = str(data.get("version") or _helper_version[0] or "")
+    try:
+        protocol = int(data.get("protocol", _helper_protocol[0]) or 0)
+    except BaseException:
+        protocol = 0
+    if not version and not protocol:
+        return ""
+    if protocol >= MIN_PROTOCOL:
+        return ""
+    return ("[PyPIP] Helper %s is older than %s. Update PyPIP "
+            "(Settings > Run > Check PyPIP updates) for cached wheels, "
+            "version search, integrity checks and faster installs.\n"
+            % (version or "?", RECOMMENDED_VERSION))
 
 
 def resolve(bridge, name, version="", abi=None):
@@ -101,6 +136,31 @@ def resolve(bridge, name, version="", abi=None):
 
 def clear_cache(bridge):
     return _request(bridge, {"op": "clear"})
+
+
+def stats(bridge):
+    if not _helper_protocol[0]:
+        hello(bridge)
+    return _request(bridge, {"op": "stats"})
+
+
+def versions(bridge, name, abi=None):
+    """List Android-compatible versions of a package (PyPIP 3.0+)."""
+    if not _helper_protocol[0]:
+        hello(bridge)
+    res = _request(bridge, {
+        "op": "search",
+        "name": name,
+        "abi": abi or device_abi(),
+        "api": device_api(),
+        "python": python_tag(),
+    })
+    if res is None:
+        return None
+    if not res.get("ok") and "Unknown op" in str(res.get("error", "")):
+        return {"ok": False,
+                "error": "PyPIP 3.0 is required for version search. Update PyPIP."}
+    return res
 
 
 # ---- C toolchain (clang + Python headers) from the PyPIP helper ----
@@ -376,6 +436,11 @@ def build_source_wheel(installer, name, version, out):
             return None, "build produced no wheel"
         target = os.path.join(base, os.path.basename(wheel_file))
         shutil.copyfile(wheel_file, target)
+        try:
+            store = wheel_store(installer.pylib)
+            shutil.copyfile(wheel_file, os.path.join(store, os.path.basename(wheel_file)))
+        except BaseException:
+            pass
         return {
             "ok": True,
             "file": target,
@@ -387,12 +452,8 @@ def build_source_wheel(installer, name, version, out):
         shutil.rmtree(work, ignore_errors=True)
 
 
-def install_wheel(wheel_path, pylib, out=None):
-    """Unpack a .whl file into pylib."""
-    if not os.path.isfile(wheel_path):
-        raise IOError("wheel file not found: %s" % wheel_path)
-    if not os.path.isdir(pylib):
-        os.makedirs(pylib, exist_ok=True)
+def _wheel_entries(wheel_path):
+    """Yield (ZipInfo, path parts) for files that go into pylib."""
     with zipfile.ZipFile(wheel_path) as zf:
         for info in zf.infolist():
             name = info.filename
@@ -405,21 +466,118 @@ def install_wheel(wheel_path, pylib, out=None):
                 parts = parts[2:]
             if not parts or parts[0] in ("", ".", "..") or ".." in parts:
                 continue
-            dest = os.path.join(pylib, *parts)
-            parent = os.path.dirname(dest)
-            if parent and not os.path.isdir(parent):
-                os.makedirs(parent, exist_ok=True)
-            with zf.open(info) as src, open(dest, "wb") as dst:
-                while True:
-                    chunk = src.read(65536)
-                    if not chunk:
-                        break
-                    dst.write(chunk)
-            if name.endswith(".so"):
+            yield info, parts
+
+
+def verify_wheel(wheel_path):
+    """Check wheel files against the hashes and sizes in RECORD."""
+    import base64
+    import hashlib
+    entries = []
+    with zipfile.ZipFile(wheel_path) as zf:
+        record_name = None
+        for name in zf.namelist():
+            parts = name.split("/")
+            if (len(parts) == 2 and parts[0].endswith(".dist-info")
+                    and parts[1] == "RECORD"):
+                record_name = name
+                break
+        if record_name is None:
+            return True
+        text = zf.read(record_name).decode("utf-8", "replace")
+        for line in text.splitlines():
+            if not line.strip():
+                continue
+            cols = line.rsplit(",", 2)
+            if len(cols) == 3:
+                entries.append((cols[0], cols[1].strip(), cols[2].strip()))
+        names = set(zf.namelist())
+        for rel, digest, size in entries:
+            if not digest.startswith("sha256="):
+                continue
+            if rel not in names:
+                raise IOError("wheel is missing file: %s" % rel)
+            data = zf.read(rel)
+            actual = "sha256=" + base64.urlsafe_b64encode(
+                hashlib.sha256(data).digest()).rstrip(b"=").decode("ascii")
+            if actual != digest:
+                raise IOError("wheel file hash mismatch: %s" % rel)
+            if size.isdigit() and int(size) != len(data):
+                raise IOError("wheel file size mismatch: %s" % rel)
+    return True
+
+
+def install_wheel(wheel_path, pylib, out=None):
+    """Unpack a .whl into pylib atomically.
+
+    The wheel is verified against RECORD and staged in a temp folder first. If
+    any file cannot be written, already replaced files are restored.
+    """
+    if not os.path.isfile(wheel_path):
+        raise IOError("wheel file not found: %s" % wheel_path)
+    try:
+        verify_wheel(wheel_path)
+    except IOError as exc:
+        if out is not None:
+            out.write("[PyPIP] Integrity check failed: %s\n" % exc)
+        raise
+    if not os.path.isdir(pylib):
+        os.makedirs(pylib, exist_ok=True)
+    parent = os.path.dirname(os.path.abspath(pylib)) or "."
+    stage = tempfile.mkdtemp(prefix=".pypip-stage-", dir=parent)
+    backup = tempfile.mkdtemp(prefix=".pypip-backup-", dir=parent)
+    installed = []
+    backups = []
+    try:
+        with zipfile.ZipFile(wheel_path) as zf:
+            for info, parts in _wheel_entries(wheel_path):
+                dest = os.path.join(stage, *parts)
+                folder = os.path.dirname(dest)
+                if folder and not os.path.isdir(folder):
+                    os.makedirs(folder, exist_ok=True)
+                with zf.open(info) as src, open(dest, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 65536)
+                if info.filename.endswith(".so"):
+                    try:
+                        os.chmod(dest, 0o755)
+                    except OSError:
+                        pass
+        for root, _dirs, files in os.walk(stage):
+            for fn in files:
+                src = os.path.join(root, fn)
+                rel = os.path.relpath(src, stage)
+                dest = os.path.join(pylib, rel)
+                folder = os.path.dirname(dest)
+                if folder and not os.path.isdir(folder):
+                    os.makedirs(folder, exist_ok=True)
+                if os.path.exists(dest):
+                    bak = os.path.join(backup, rel)
+                    bfolder = os.path.dirname(bak)
+                    if bfolder and not os.path.isdir(bfolder):
+                        os.makedirs(bfolder, exist_ok=True)
+                    shutil.copy2(dest, bak)
+                    backups.append((dest, bak))
+                tmp = dest + ".pypip-new"
+                shutil.copy2(src, tmp)
+                os.replace(tmp, dest)
+                installed.append(dest)
+    except BaseException:
+        for dest, bak in reversed(backups):
+            try:
+                shutil.copy2(bak, dest)
+            except BaseException:
+                pass
+        keep = set(dest for dest, _bak in backups)
+        for dest in installed:
+            if dest not in keep:
                 try:
-                    os.chmod(dest, 0o755)
-                except OSError:
+                    os.remove(dest)
+                except BaseException:
                     pass
+        raise
+    finally:
+        shutil.rmtree(stage, ignore_errors=True)
+        shutil.rmtree(backup, ignore_errors=True)
     if pylib not in sys.path:
         sys.path.insert(0, pylib)
     try:
@@ -427,6 +585,170 @@ def install_wheel(wheel_path, pylib, out=None):
         importlib.invalidate_caches()
     except BaseException:
         pass
+
+
+def _sibling_dir(pylib, name):
+    base = os.path.dirname(os.path.abspath(pylib))
+    folder = os.path.join(base, name)
+    if not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    return folder
+
+
+def wheel_store(pylib):
+    """Folder with wheels installed or built by PyIDE (survives updates)."""
+    return _sibling_dir(pylib, "wheel_cache")
+
+
+def _history_path(pylib):
+    return os.path.join(wheel_store(pylib), "history.json")
+
+
+def _load_history(pylib):
+    try:
+        with open(_history_path(pylib), "r", encoding="utf-8") as handle:
+            data = json.load(handle)
+        return data if isinstance(data, list) else []
+    except BaseException:
+        return []
+
+
+def _save_history(pylib, data):
+    try:
+        with open(_history_path(pylib), "w", encoding="utf-8") as handle:
+            json.dump(data[-200:], handle, ensure_ascii=False, indent=1)
+    except BaseException:
+        pass
+
+
+def _record_install(pylib, name, version, wheel_file):
+    try:
+        if wheel_file and os.path.isfile(wheel_file):
+            store = wheel_store(pylib)
+            dest = os.path.join(store, os.path.basename(wheel_file))
+            if os.path.abspath(wheel_file) != os.path.abspath(dest):
+                shutil.copyfile(wheel_file, dest)
+    except BaseException:
+        pass
+    history = _load_history(pylib)
+    history.append({
+        "name": normalize(name),
+        "version": str(version or ""),
+        "wheel": os.path.basename(wheel_file or ""),
+        "time": time.time(),
+    })
+    _save_history(pylib, history)
+
+
+def _wheel_tags(filename):
+    if not filename.endswith(".whl"):
+        return None
+    parts = filename[:-4].split("-")
+    if len(parts) < 5:
+        return None
+    return parts[0], parts[1], parts[-3], parts[-2], parts[-1]
+
+
+def _wheel_compatible(filename, abi, py):
+    tags = _wheel_tags(filename)
+    if not tags:
+        return False
+    _dist, _ver, pytag, abitag, platform_tag = tags
+    py_ok = False
+    for p in pytag.split("."):
+        if p == "cp" + py and abitag == "cp" + py:
+            py_ok = True
+        if p in ("py3", "py" + py) and abitag == "none":
+            py_ok = True
+        if p in ("cp3", "cp" + py) and abitag == "abi3":
+            py_ok = True
+    if not py_ok:
+        return False
+    abi_u = (abi or "").replace("-", "_")
+    api = device_api()
+    for p in platform_tag.split("."):
+        if p == "any":
+            return True
+        m = re.match(r"^android_(\d+)_(.+)$", p)
+        if m and m.group(2).replace("-", "_") == abi_u and int(m.group(1)) <= api:
+            return True
+    return False
+
+
+def find_cached_wheel(pylib, name, version, abi=None):
+    """Find a compatible wheel in PyIDE's local wheel cache."""
+    abi = abi or device_abi()
+    store = wheel_store(pylib)
+    want = normalize(name)
+    best = None
+    best_ver = None
+    try:
+        entries = os.listdir(store)
+    except OSError:
+        return None
+    for fn in entries:
+        tags = _wheel_tags(fn)
+        if not tags:
+            continue
+        if normalize(tags[0]) != want:
+            continue
+        if version and tags[1] != version:
+            continue
+        if not _wheel_compatible(fn, abi, python_tag()):
+            continue
+        if best is None or _VersionKey(tags[1]) > _VersionKey(best_ver):
+            best = os.path.join(store, fn)
+            best_ver = tags[1]
+    return best
+
+
+def rollback(package, pylib, out=None):
+    """Reinstall the previous version of a package from the local wheel cache.
+
+    Returns (ok, version_or_error).
+    """
+    want = normalize(package)
+    history = _load_history(pylib)
+    entries = [e for e in history
+               if normalize(str(e.get("name", ""))) == want]
+    ordered = []
+    for entry in reversed(entries):
+        ver = str(entry.get("version", ""))
+        if ver not in ordered:
+            ordered.append(ver)
+    if len(ordered) < 2:
+        return False, "No previous version of %s to roll back to" % package
+    current_ver = ordered[0]
+    target_ver = ordered[1]
+    store = wheel_store(pylib)
+    wheel = None
+    for entry in reversed(entries):
+        if str(entry.get("version", "")) != target_ver:
+            continue
+        cand = os.path.join(store, os.path.basename(str(entry.get("wheel", ""))))
+        if os.path.isfile(cand):
+            wheel = cand
+            break
+    if wheel is None:
+        try:
+            for fn in os.listdir(store):
+                tags = _wheel_tags(fn)
+                if (tags and normalize(tags[0]) == want and tags[1] == target_ver
+                        and _wheel_compatible(fn, device_abi(), python_tag())):
+                    wheel = os.path.join(store, fn)
+                    break
+        except OSError:
+            pass
+    if wheel is None:
+        return False, "Wheel for %s %s is not in the local cache" % (package, target_ver)
+    if out is not None:
+        out.write("[PyPIP] Rolling back %s: %s -> %s\n"
+                  % (package, current_ver, target_ver))
+    install_wheel(wheel, pylib, out)
+    history.append({"name": want, "version": target_ver,
+                    "wheel": os.path.basename(wheel), "time": time.time()})
+    _save_history(pylib, history)
+    return True, target_ver
 
 
 def wheel_requires(wheel_path):
@@ -674,14 +996,34 @@ class _Installer:
             self.done.add(key)
             return True
         version = _exact_version(spec)
-        res = resolve(self.bridge, name, version, abi=self.abi)
+        res = None
+        cached = find_cached_wheel(self.pylib, name, version, abi=self.abi)
+        if cached:
+            fn = os.path.basename(cached)
+            tags = _wheel_tags(fn)
+            res = {
+                "ok": True,
+                "file": cached,
+                "filename": fn,
+                "version": tags[1] if tags else (version or ""),
+                "cached": True,
+            }
+            self.log("[PyPIP] Using cached wheel %s\n" % fn)
+        if res is None:
+            res = resolve(self.bridge, name, version, abi=self.abi)
         if not res or not res.get("ok"):
             wheel_err = (res or {}).get("error", "no reply from PyPIP")
+            self.log("[PyPIP] %s: %s. Trying a source build...\n" % (name, wheel_err))
             built, build_err = build_source_wheel(self, name, version, self.out)
             if built is None:
                 self.errors.append("%s: %s; %s" % (name, wheel_err, build_err))
                 return False
             res = built
+        elif not res.get("cached"):
+            self.log("[PyPIP] Resolved %s %s from %s (%s wheel, %s)\n"
+                     % (name, res.get("version", "?"), res.get("index", "?"),
+                        res.get("kind", "?"),
+                        os.path.basename(str(res.get("file", "")))))
         filename = res.get("filename", "")
         ver = res.get("version", "")
         wheel_file = res.get("file", "")
@@ -714,8 +1056,9 @@ class _Installer:
         try:
             install_wheel(wheel_file, self.pylib)
         except BaseException as exc:
-            self.errors.append("%s: cannot unpack wheel: %s" % (name, exc))
+            self.errors.append("%s: cannot install wheel: %s" % (name, exc))
             return False
+        _record_install(self.pylib, name, meta_version or ver, wheel_file)
         self.done.add(key)
         self.ok_count += 1
         return True
@@ -748,6 +1091,9 @@ def install_requirements(bridge, specs, pylib, out, hello_res=None):
     info = hello_res if hello_res is not None else hello(bridge)
     if not info or not info.get("ok"):
         return None, ["PyPIP helper is not installed or does not answer"]
+    warn = helper_update_hint(info)
+    if warn and out is not None:
+        out.write(warn)
     inst = _Installer(bridge, pylib, out)
     count, errors = inst.run(specs)
     return count, errors
@@ -808,6 +1154,9 @@ def pip_fallback(bridge, pip_args, pylib, out, exit_code):
         return exit_code
     out.write("pip could not install from PyPI. Trying PyPIP helper %s...\n"
               % info.get("version", ""))
+    warn = helper_update_hint(info)
+    if warn:
+        out.write(warn)
     count, errors = install_requirements(bridge, specs, pylib, out, hello_res=info)
     if count is None:
         return exit_code
