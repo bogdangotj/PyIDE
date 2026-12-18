@@ -67,6 +67,8 @@
 
 Что нужно: JDK 17, Android SDK (compileSdk 37), Python 3.15, Gradle 9.6.0.
 
+> Большие бинарные файлы PyPIP (`jniLibs` и `toolchain`) хранятся в Git LFS. Перед клонированием установите [Git LFS](https://git-lfs.com/), затем выполните `git lfs install && git clone https://github.com/bogdangotj/PyIDE.git`.
+
 ```bash
 cd android-ide
 
