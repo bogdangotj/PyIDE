@@ -26,6 +26,7 @@ public class L {
     public static final String KEY_MENU_DISABLED = "menu_disabled";
     public static final String KEY_LINT_AUTO = "lint_auto";
     public static final String KEY_BACKGROUND_RUN = "background_run";
+    public static final String KEY_UPDATE_LAST_CHECK = "update_last_check";
 
     private static final Map<String, String> EN = new HashMap<>();
     private static final Map<String, String> RU = new HashMap<>();
@@ -65,6 +66,12 @@ public class L {
         EN.put("themeMonokai", "Monokai");
         EN.put("themeDracula", "Dracula");
         EN.put("themeAmoled", "AMOLED");
+        EN.put("themeMonoIndustrial", "Mono Industrial");
+        EN.put("themeMerbivore", "Merbivore");
+        EN.put("themeMerbivoreSoft", "Merbivore Soft");
+        EN.put("themeIdleFingers", "Idle Fingers");
+        EN.put("themeGruvboxHard", "Gruvbox Dark Hard");
+        EN.put("themeGithubDark", "GitHub Dark");
         EN.put("langEn", "English");
         EN.put("langRu", "Русский");
         EN.put("ok", "OK");
@@ -204,6 +211,34 @@ public class L {
         EN.put("helpSecPip", "PIP");
         EN.put("helpSecSettings", "Settings");
         EN.put("helpSecBackground", "Background");
+        EN.put("helpSecUpdates", "Updates");
+        EN.put("undo", "Undo");
+        EN.put("redo", "Redo");
+        EN.put("checkUpdates", "Check for updates");
+        EN.put("updateChecking", "Checking for updates...");
+        EN.put("updateAvailableTitle", "Update available");
+        EN.put("updateVersionLine", "Your version: %1$s\nOn GitHub: %2$s");
+        EN.put("updateChangelog", "What's new:");
+        EN.put("updateInstall", "Install");
+        EN.put("updateLater", "Later");
+        EN.put("updateUpToDate", "You have the latest version (%1$s)");
+        EN.put("updateLocalNewer", "Your version %1$s is newer than on GitHub (%2$s)");
+        EN.put("updateCheckFailed", "Cannot check for updates: ");
+        EN.put("updateDownloadStarted", "Downloading update... Open the notification to install it");
+        EN.put("updateOpenedPage", "Opening download page...");
+        EN.put("updateNoApk", "No APK in the release, opening the release page");
+        EN.put("updateBodyEmpty", "No changelog for this release.");
+        EN.put("helpUpdates",
+                "Updates\n\n"
+                + "PyIDE checks GitHub for a new release when it starts, no more than "
+                + "once a day. If the GitHub version is newer, the app shows both "
+                + "versions and the changelog for the new release, and asks whether "
+                + "to install it. Tap Install to download the APK; open the finished "
+                + "download from the notification to install it.\n\n"
+                + "In About tap Check for updates to check by hand. The app tells you "
+                + "when you have the latest version, or when your version is newer "
+                + "than the release on GitHub.\n\n"
+                + "When the GitHub version is not newer, no update is offered.\n");
         EN.put("helpBasics",
                 "Run a script\n\n"
                 + "Write code in the editor and tap the round button with the triangle. "
@@ -223,17 +258,21 @@ public class L {
                 "Editor\n\n"
                 + "Tab inserts 4 spaces, the crossed-out Tab removes them. Brackets and "
                 + "quotes close automatically. The quick bar inserts common symbols.\n\n"
+                + "Undo and Redo are on the quick bar, in the menu (↶ and ↷), and as "
+                + "Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y on a hardware keyboard. Undo is smart: "
+                + "fast typing of one word is one step, and auto-closed brackets or "
+                + "quotes are removed together with the text that opened them.\n\n"
                 + "Find and replace is in the menu. Format code fixes indents and spaces. "
                 + "The linter (pyflakes) checks the code while you type and shows a status "
-                + "line under the editor; tap it to see all issues. Turn it off in "
-                + "Settings > Editor.\n\n"
+                + "line under the editor. A short first error is shown right in this line; "
+                + "tap it to see all issues. Turn it off in Settings > Editor.\n\n"
                 + "Line numbers are in Settings > Editor: turn them on or off and pick "
                 + "Left or Right.\n");
         EN.put("helpMenu",
                 "Top-right menu (three dots)\n\n"
-                + "New file, Save, Save as, Find and replace, Format code, Compile to "
-                + ".pyc, Help, Settings, About. In the output view it has Copy output, "
-                + "Clear output and Return to output.\n\n"
+                + "New file, Save, Save as, Undo, Redo, Find and replace, Format code, "
+                + "Compile to .pyc, Help, Settings, About. In the output view it has "
+                + "Copy output, Clear output and Return to output.\n\n"
                 + "In Settings > General you can turn each menu item on or off. "
                 + "At least one item must stay on.\n\n"
                 + "The top bar is always blue. Help opens a full-screen window "
@@ -258,7 +297,9 @@ public class L {
                 + "Tabs: General, Appearance, Editor, Run. The search field finds settings "
                 + "by name.\n\n"
                 + "General: language, toast messages, three-dot menu items.\n"
-                + "Appearance: theme and font.\n"
+                + "Appearance: theme and font. Themes: Dark, Light, Monokai, Dracula, "
+                + "AMOLED, Mono Industrial, Merbivore, Merbivore Soft, Idle Fingers, "
+                + "Gruvbox Dark Hard, GitHub Dark.\n"
                 + "Editor: font size, line numbers and their side, autocomplete, "
                 + "auto-pairs, automatic linter.\n"
                 + "Run: autosave before run, work in background, Python version archive, "
@@ -334,6 +375,12 @@ public class L {
         RU.put("themeMonokai", "Monokai");
         RU.put("themeDracula", "Dracula");
         RU.put("themeAmoled", "AMOLED");
+        RU.put("themeMonoIndustrial", "Mono Industrial");
+        RU.put("themeMerbivore", "Merbivore");
+        RU.put("themeMerbivoreSoft", "Merbivore Soft");
+        RU.put("themeIdleFingers", "Idle Fingers");
+        RU.put("themeGruvboxHard", "Gruvbox Dark Hard");
+        RU.put("themeGithubDark", "GitHub Dark");
         RU.put("langEn", "English");
         RU.put("langRu", "Русский");
         RU.put("ok", "ОК");
@@ -473,6 +520,34 @@ public class L {
         RU.put("helpSecPip", "PIP");
         RU.put("helpSecSettings", "Настройки");
         RU.put("helpSecBackground", "Фон");
+        RU.put("helpSecUpdates", "Обновления");
+        RU.put("undo", "Отменить");
+        RU.put("redo", "Повторить");
+        RU.put("checkUpdates", "Проверить обновления");
+        RU.put("updateChecking", "Проверка обновлений...");
+        RU.put("updateAvailableTitle", "Доступно обновление");
+        RU.put("updateVersionLine", "Ваша версия: %1$s\nНа GitHub: %2$s");
+        RU.put("updateChangelog", "Что нового:");
+        RU.put("updateInstall", "Установить");
+        RU.put("updateLater", "Позже");
+        RU.put("updateUpToDate", "У вас последняя версия (%1$s)");
+        RU.put("updateLocalNewer", "Ваша версия %1$s новее, чем на GitHub (%2$s)");
+        RU.put("updateCheckFailed", "Не удалось проверить обновления: ");
+        RU.put("updateDownloadStarted", "Идёт загрузка обновления... Откройте уведомление, чтобы установить");
+        RU.put("updateOpenedPage", "Открываю страницу загрузки...");
+        RU.put("updateNoApk", "В релизе нет APK, открываю страницу релиза");
+        RU.put("updateBodyEmpty", "Для этого релиза нет списка изменений.");
+        RU.put("helpUpdates",
+                "Обновления\n\n"
+                + "При запуске PyIDE проверяет на GitHub новый релиз, не чаще одного "
+                + "раза в сутки. Если версия на GitHub новее, приложение показывает обе "
+                + "версии и список изменений нового релиза и спрашивает, устанавливать "
+                + "ли его. Нажмите Установить — APK скачается, а открыть его для "
+                + "установки можно из уведомления.\n\n"
+                + "В разделе О программе нажмите Проверить обновления, чтобы проверить "
+                + "вручную. Приложение скажет, если у вас последняя версия или если "
+                + "ваша версия новее релиза на GitHub.\n\n"
+                + "Если версия на GitHub не новее, обновление не предлагается.\n");
         RU.put("helpBasics",
                 "Запуск\n\n"
                 + "Напишите код в редакторе и нажмите круглую кнопку с треугольником. "
@@ -493,18 +568,23 @@ public class L {
                 "Редактор\n\n"
                 + "Tab ставит 4 пробела, зачёркнутый Tab убирает их. Скобки и кавычки "
                 + "закрываются автоматически. Нижняя панель вставляет частые символы.\n\n"
+                + "Отменить и Повторить есть на нижней панели, в меню (↶ и ↷), а также "
+                + "на аппаратной клавиатуре: Ctrl+Z, Ctrl+Shift+Z и Ctrl+Y. Отмена "
+                + "умная: быстрый набор слова отменяется одним шагом, а автоматически "
+                + "закрытая скобка или кавычка убирается вместе с открывшим её текстом.\n\n"
                 + "Найти и заменить есть в меню. Отформатировать исправляет отступы "
                 + "и пробелы. Линтер (pyflakes) проверяет код во время набора и показывает "
-                + "строку статуса под редактором; нажмите на неё, чтобы увидеть все "
-                + "замечания. Выключается в Настройки > Редактор.\n\n"
+                + "строку статуса под редактором. Короткая первая ошибка показывается "
+                + "прямо в этой строке; нажмите на неё, чтобы увидеть все замечания. "
+                + "Выключается в Настройки > Редактор.\n\n"
                 + "Номера строк включаются в Настройки > Редактор, там же выбор "
                 + "слева или справа.\n");
         RU.put("helpMenu",
                 "Меню справа вверху (три точки)\n\n"
-                + "Новый файл, Сохранить, Сохранить как, Найти и заменить, "
-                + "Отформатировать, Компилировать в .pyc, Справка, Настройки, "
-                + "О программе. В окне вывода есть Копировать вывод, Очистить вывод "
-                + "и Вернуться к выводу.\n\n"
+                + "Новый файл, Сохранить, Сохранить как, Отменить, Повторить, "
+                + "Найти и заменить, Отформатировать, Компилировать в .pyc, Справка, "
+                + "Настройки, О программе. В окне вывода есть Копировать вывод, "
+                + "Очистить вывод и Вернуться к выводу.\n\n"
                 + "В Настройки > Главное можно включать и выключать каждый пункт меню. "
                 + "Хотя бы один пункт должен остаться включённым.\n\n"
                 + "Верхняя панель всегда синяя. Справка открывается на весь экран "
@@ -529,7 +609,9 @@ public class L {
                 + "Вкладки: Главное, Вид, Редактор, Запуск. Поиск находит настройки "
                 + "по названию.\n\n"
                 + "Главное: язык, всплывающие сообщения, пункты меню трёх точек.\n"
-                + "Вид: тема и шрифт.\n"
+                + "Вид: тема и шрифт. Темы: Тёмная, Светлая, Monokai, Dracula, AMOLED, "
+                + "Mono Industrial, Merbivore, Merbivore Soft, Idle Fingers, "
+                + "Gruvbox Dark Hard, GitHub Dark.\n"
                 + "Редактор: размер шрифта, номера строк и их сторона, автодополнение, "
                 + "автозакрытие скобок, автоматический линтер.\n"
                 + "Запуск: автосохранение перед запуском, работа в фоне, архив версии "

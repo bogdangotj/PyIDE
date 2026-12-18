@@ -3,6 +3,7 @@ package ru.pyide;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.DownloadManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -24,6 +25,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.OpenableColumns;
 import android.text.Editable;
 import android.text.Layout;
@@ -126,10 +128,11 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private static final int REQ_NOTIF = 1006;
 
     private static final String[] MENU_ITEM_KEYS = {"newFile", "save", "saveAs",
-            "findReplace", "formatCode", "compilePyc", "copyOutput", "clearOutput",
-            "backToOutput", "help", "settings", "info"};
+            "undo", "redo", "findReplace", "formatCode", "compilePyc", "copyOutput",
+            "clearOutput", "backToOutput", "help", "settings", "info"};
     private static final int[] MENU_ITEM_ICONS = {R.drawable.ic_new, R.drawable.ic_save,
-            R.drawable.ic_save_as, R.drawable.ic_search, R.drawable.ic_format,
+            R.drawable.ic_save_as, R.drawable.ic_undo, R.drawable.ic_redo,
+            R.drawable.ic_search, R.drawable.ic_format,
             R.drawable.ic_binary, R.drawable.ic_copy, R.drawable.ic_clear,
             R.drawable.ic_terminal, R.drawable.ic_help, R.drawable.ic_settings,
             R.drawable.ic_info};
@@ -240,6 +243,41 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private int changeCount;
     private char deletedChar;
 
+    private static final class Snapshot {
+        final String text;
+        final int selStart;
+        final int selEnd;
+
+        Snapshot(String text, int selStart, int selEnd) {
+            this.text = text;
+            this.selStart = selStart;
+            this.selEnd = selEnd;
+        }
+    }
+
+    private static final int KIND_TYPE = 1;
+    private static final int KIND_DELETE = 2;
+    private static final int KIND_OTHER = 3;
+    private static final int UNDO_LIMIT = 200;
+    private static final long UNDO_GROUP_MS = 800L;
+
+    private final List<Snapshot> undoStack = new ArrayList<>();
+    private final List<Snapshot> redoStack = new ArrayList<>();
+    private Snapshot pendingSnapshot;
+    private int pendingChangeStart;
+    private int pendingChangeBefore;
+    private int pendingChangeAfter;
+    private int lastEditKind = KIND_OTHER;
+    private long lastEditTime = 0L;
+    private int lastEditStart = 0;
+    private int lastEditEnd = 0;
+    private boolean undoRedoInProgress = false;
+    private Button quickUndo;
+    private Button quickRedo;
+
+    private boolean updateChecking = false;
+    private final Runnable autoUpdateTask = () -> checkForUpdates(false);
+
     private LinearLayout settingsOverlay;
     private LinearLayout settingsHeader;
     private TextView settingsTitleView;
@@ -343,6 +381,21 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                 if (count == 1 && after == 0 && start < s.length()) {
                     deletedChar = s.charAt(start);
                 }
+                if (!programmaticEdit && !adjustingText && !highlighting
+                        && !undoRedoInProgress) {
+                    int selStart = code.getSelectionStart();
+                    int selEnd = code.getSelectionEnd();
+                    if (selStart < 0) {
+                        selStart = 0;
+                    }
+                    if (selEnd < selStart) {
+                        selEnd = selStart;
+                    }
+                    pendingSnapshot = new Snapshot(s.toString(), selStart, selEnd);
+                    pendingChangeStart = start;
+                    pendingChangeBefore = count;
+                    pendingChangeAfter = after;
+                }
             }
 
             @Override
@@ -351,8 +404,12 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
 
             @Override
             public void afterTextChanged(Editable s) {
-                if (!programmaticEdit && !adjustingText && !highlighting) {
+                if (!programmaticEdit && !adjustingText && !highlighting
+                        && !undoRedoInProgress) {
                     handleAutoEdit(s);
+                }
+                if (!programmaticEdit && !adjustingText && !undoRedoInProgress) {
+                    commitPendingEdit();
                 }
                 if (!highlighting && !completing && !adjustingText) {
                     highlightHandler.removeCallbacks(highlightTask);
@@ -377,6 +434,21 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             }
         });
         code.setOnKeyListener((v, keyCode, event) -> {
+            if (event.getAction() == android.view.KeyEvent.ACTION_DOWN
+                    && (event.isCtrlPressed() || event.isMetaPressed())) {
+                if (keyCode == android.view.KeyEvent.KEYCODE_Z) {
+                    if (event.isShiftPressed()) {
+                        redoEdit();
+                    } else {
+                        undoEdit();
+                    }
+                    return true;
+                }
+                if (keyCode == android.view.KeyEvent.KEYCODE_Y) {
+                    redoEdit();
+                    return true;
+                }
+            }
             if (keyCode == android.view.KeyEvent.KEYCODE_TAB
                     && event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
                 insertText("    ");
@@ -458,6 +530,13 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         Button untab = findViewById(R.id.quickUntab);
         untab.setPaintFlags(untab.getPaintFlags() | Paint.STRIKE_THRU_TEXT_FLAG);
         untab.setOnClickListener(v -> removeIndent());
+        quickUndo = findViewById(R.id.quickUndo);
+        quickRedo = findViewById(R.id.quickRedo);
+        quickUndo.setOnClickListener(v -> undoEdit());
+        quickRedo.setOnClickListener(v -> redoEdit());
+        quickUndo.setContentDescription(L.get("undo"));
+        quickRedo.setContentDescription(L.get("redo"));
+        updateUndoButtons();
 
         File main = new File(scriptsDir, "main.py");
         String mainText;
@@ -485,6 +564,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         updateTitle();
         setupInsets();
         showSplash();
+        highlightHandler.postDelayed(autoUpdateTask, 1800);
 
         if (Build.VERSION.SDK_INT <= 28
                 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
@@ -1101,6 +1181,18 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         if (menuItemEnabled("saveAs")) {
             menu.addView(popupItem(R.drawable.ic_save_as, L.get("saveAs"), popup, this::saveAs));
         }
+        if (!isPyc && menuItemEnabled("undo")) {
+            TextView undoItem = popupItem(R.drawable.ic_undo, L.get("undo"), popup,
+                    this::undoEdit);
+            undoItem.setAlpha(canUndo() ? 1f : 0.4f);
+            menu.addView(undoItem);
+        }
+        if (!isPyc && menuItemEnabled("redo")) {
+            TextView redoItem = popupItem(R.drawable.ic_redo, L.get("redo"), popup,
+                    this::redoEdit);
+            redoItem.setAlpha(canRedo() ? 1f : 0.4f);
+            menu.addView(redoItem);
+        }
         if (!isPyc && menuItemEnabled("findReplace")) {
             menu.addView(popupItem(R.drawable.ic_search, L.get("findReplace"), popup,
                     this::showFindReplace));
@@ -1264,6 +1356,13 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             b.setTextColor(theme.buttonText);
         }
         ((Button) findViewById(R.id.quickUntab)).setTextColor(theme.buttonText);
+        if (quickUndo != null) {
+            quickUndo.setTextColor(theme.buttonText);
+        }
+        if (quickRedo != null) {
+            quickRedo.setTextColor(theme.buttonText);
+        }
+        updateUndoButtons();
         inputField.setBackgroundColor(theme.buttonBg);
         inputField.setTextColor(theme.text);
         inputField.setHintTextColor(theme.hint);
@@ -1786,6 +1885,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             return;
         }
         saveCurrentTabState();
+        resetUndoHistory();
         activeTab = tab;
         currentFile = tab.file;
         currentUri = tab.uri;
@@ -1825,6 +1925,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             currentName = null;
             isPyc = false;
             pycBytes = null;
+            resetUndoHistory();
             setCodeText("");
             updateTitle();
             updateTabStrip();
@@ -2433,7 +2534,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                 "menu three dot items пункты меню три точки справка",
                 settingBox(L.get("menuItems"), buildMenuToggleControl())));
         all.add(new SettingSpec("appearance", L.get("tabAppearance"), L.get("theme"),
-                "theme тема dark light monokai dracula amoled тёмная светлая",
+                "theme тема dark light monokai dracula amoled mono industrial merbivore "
+                        + "soft idle fingers gruvbox hard github тёмная светлая",
                 buildThemeControl()));
         all.add(new SettingSpec("appearance", L.get("tabAppearance"), L.get("font"),
                 "font шрифт ttf otf jetbrains source code hasklig nerd cascadia fira plex ubuntu monocraft",
@@ -2544,9 +2646,14 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
 
     private View buildThemeControl() {
         RadioGroup group = new RadioGroup(this);
-        String[] keys = {"dark", "light", "monokai", "dracula", "amoled"};
+        String[] keys = {"dark", "light", "monokai", "dracula", "amoled",
+                "mono_industrial", "merbivore", "merbivore_soft", "idle_fingers",
+                "gruvbox_dark_hard", "github_dark"};
         String[] names = {L.get("themeDark"), L.get("themeLight"),
-                L.get("themeMonokai"), L.get("themeDracula"), L.get("themeAmoled")};
+                L.get("themeMonokai"), L.get("themeDracula"), L.get("themeAmoled"),
+                L.get("themeMonoIndustrial"), L.get("themeMerbivore"),
+                L.get("themeMerbivoreSoft"), L.get("themeIdleFingers"),
+                L.get("themeGruvboxHard"), L.get("themeGithubDark")};
         RadioButton[] buttons = new RadioButton[keys.length];
         for (int i = 0; i < keys.length; i++) {
             buttons[i] = radioButton(names[i], keys[i].equals(theme.key), group);
@@ -3034,13 +3141,14 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             return;
         }
         String[] keys = {"basics", "files", "editor", "menu", "modes", "pip",
-                "settings", "background"};
+                "settings", "background", "updates"};
         String[] names = {L.get("helpSecBasics"), L.get("helpSecFiles"),
                 L.get("helpSecEditor"), L.get("helpSecMenu"), L.get("helpSecModes"),
-                L.get("helpSecPip"), L.get("helpSecSettings"), L.get("helpSecBackground")};
+                L.get("helpSecPip"), L.get("helpSecSettings"), L.get("helpSecBackground"),
+                L.get("helpSecUpdates")};
         String[] bodies = {L.get("helpBasics"), L.get("helpFiles"), L.get("helpEditor"),
                 L.get("helpMenu"), L.get("helpModes"), L.get("helpPip"),
-                L.get("helpSettings"), L.get("helpBackground")};
+                L.get("helpSettings"), L.get("helpBackground"), L.get("helpUpdates")};
         helpTabsRow.removeAllViews();
         int selectedIndex = 0;
         for (int i = 0; i < keys.length; i++) {
@@ -3139,12 +3247,32 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             return;
         }
         int count = 0;
+        String first = null;
         for (String line : lintResult.split("\n")) {
             if (!line.isEmpty() && !line.startsWith(" ")) {
                 count++;
+                if (first == null) {
+                    first = line;
+                }
             }
         }
-        lintStatus.setText(L.get("lintShort") + " " + count + " — " + L.get("lintTap"));
+        if (first == null) {
+            first = lintResult.split("\n")[0];
+        }
+        String shortMsg = first;
+        Matcher m = Pattern.compile("^.*?:(\\d+)(?::\\d+)?:\\s*(.+)$").matcher(first);
+        if (m.matches()) {
+            shortMsg = "L" + m.group(1) + ": " + m.group(2);
+        }
+        if (shortMsg.length() <= 60) {
+            String line = L.get("lintShort") + " " + shortMsg;
+            if (count > 1) {
+                line += "  +" + (count - 1);
+            }
+            lintStatus.setText(line);
+        } else {
+            lintStatus.setText(L.get("lintShort") + " " + count + " — " + L.get("lintTap"));
+        }
         lintStatus.setTextColor(0xFFFFB74D);
     }
 
@@ -3191,6 +3319,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                 final String result = formatted;
                 runOnUiThread(() -> {
                     int sel = Math.max(0, code.getSelectionStart());
+                    pushManualUndo();
                     setCodeText(result);
                     int len = code.getText().length();
                     code.setSelection(Math.min(sel, len));
@@ -3517,8 +3646,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         studio.setPadding(0, 0, 0, px(10));
         layout.addView(studio);
 
-        String versionName = "1.6";
-        long versionCode = 9;
+        String versionName = "1.7";
+        long versionCode = 10;
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             versionName = pi.versionName;
@@ -3545,10 +3674,17 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         LinearLayout infoButtons = new LinearLayout(this);
         infoButtons.setOrientation(LinearLayout.VERTICAL);
         infoButtons.setPadding(0, px(10), 0, 0);
+        Button updatesBtn = dialogButton(L.get("checkUpdates"), theme.accent,
+                () -> checkForUpdates(true));
+        updatesBtn.setSingleLine(true);
+        infoButtons.addView(updatesBtn, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         Button licensesBtn = dialogButton(L.get("infoLicenses"), theme.accent, this::showLicenses);
         licensesBtn.setSingleLine(true);
-        infoButtons.addView(licensesBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams licensesLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        licensesLp.topMargin = px(4);
+        infoButtons.addView(licensesBtn, licensesLp);
         Button closeBtn = dialogButton(L.get("close"), theme.accent, () -> {
             if (holder[0] != null) {
                 holder[0].dismiss();
@@ -3598,6 +3734,276 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                 pipValue.setText(fpip);
             });
         }, "pyide-info").start();
+    }
+
+    // ---- Smart undo / redo ----
+
+    private boolean canUndo() {
+        return !undoStack.isEmpty();
+    }
+
+    private boolean canRedo() {
+        return !redoStack.isEmpty();
+    }
+
+    private void updateUndoButtons() {
+        if (quickUndo != null) {
+            quickUndo.setAlpha(canUndo() ? 1f : 0.35f);
+        }
+        if (quickRedo != null) {
+            quickRedo.setAlpha(canRedo() ? 1f : 0.35f);
+        }
+    }
+
+    private void resetUndoHistory() {
+        undoStack.clear();
+        redoStack.clear();
+        pendingSnapshot = null;
+        lastEditKind = KIND_OTHER;
+        lastEditTime = 0L;
+        updateUndoButtons();
+    }
+
+    private void pushManualUndo() {
+        Editable cur = code.getText();
+        if (cur == null) {
+            return;
+        }
+        int s = Math.max(0, code.getSelectionStart());
+        int e = Math.max(s, code.getSelectionEnd());
+        undoStack.add(new Snapshot(cur.toString(), s, e));
+        if (undoStack.size() > UNDO_LIMIT) {
+            undoStack.remove(0);
+        }
+        redoStack.clear();
+        pendingSnapshot = null;
+        lastEditKind = KIND_OTHER;
+        lastEditTime = 0L;
+        updateUndoButtons();
+    }
+
+    private void commitPendingEdit() {
+        Snapshot snap = pendingSnapshot;
+        pendingSnapshot = null;
+        if (snap == null) {
+            return;
+        }
+        long now = SystemClock.uptimeMillis();
+        boolean typing = pendingChangeBefore == 0 && pendingChangeAfter == 1;
+        boolean deleting = pendingChangeBefore == 1 && pendingChangeAfter == 0;
+        int kind = typing ? KIND_TYPE : (deleting ? KIND_DELETE : KIND_OTHER);
+        if (typing) {
+            Editable cur = code.getText();
+            if (cur != null && pendingChangeStart >= 0
+                    && pendingChangeStart < cur.length()
+                    && cur.charAt(pendingChangeStart) == '\n') {
+                kind = KIND_OTHER;
+            }
+        }
+        boolean coalesce = kind != KIND_OTHER && kind == lastEditKind
+                && now - lastEditTime < UNDO_GROUP_MS
+                && ((kind == KIND_TYPE && pendingChangeStart == lastEditEnd)
+                    || (kind == KIND_DELETE
+                        && (pendingChangeStart == lastEditStart
+                            || pendingChangeStart == lastEditStart - 1)));
+        if (!coalesce) {
+            undoStack.add(snap);
+            if (undoStack.size() > UNDO_LIMIT) {
+                undoStack.remove(0);
+            }
+            redoStack.clear();
+        }
+        lastEditKind = kind;
+        lastEditTime = now;
+        lastEditStart = pendingChangeStart;
+        lastEditEnd = pendingChangeStart + pendingChangeAfter;
+        updateUndoButtons();
+    }
+
+    private void undoEdit() {
+        if (isPyc || undoStack.isEmpty()) {
+            return;
+        }
+        dismissCompletion();
+        Snapshot prev = undoStack.remove(undoStack.size() - 1);
+        Snapshot cur = new Snapshot(code.getText().toString(),
+                Math.max(0, code.getSelectionStart()), Math.max(0, code.getSelectionEnd()));
+        redoStack.add(cur);
+        applySnapshot(prev);
+    }
+
+    private void redoEdit() {
+        if (isPyc || redoStack.isEmpty()) {
+            return;
+        }
+        dismissCompletion();
+        Snapshot next = redoStack.remove(redoStack.size() - 1);
+        Snapshot cur = new Snapshot(code.getText().toString(),
+                Math.max(0, code.getSelectionStart()), Math.max(0, code.getSelectionEnd()));
+        undoStack.add(cur);
+        if (undoStack.size() > UNDO_LIMIT) {
+            undoStack.remove(0);
+        }
+        applySnapshot(next);
+    }
+
+    private void applySnapshot(Snapshot snap) {
+        undoRedoInProgress = true;
+        pendingSnapshot = null;
+        lastEditKind = KIND_OTHER;
+        lastEditTime = 0L;
+        try {
+            code.setText(snap.text);
+            int len = snap.text.length();
+            int s = Math.max(0, Math.min(snap.selStart, len));
+            int e = Math.max(s, Math.min(snap.selEnd, len));
+            code.setSelection(s, e);
+        } finally {
+            undoRedoInProgress = false;
+        }
+        saveCurrentTabState();
+        updateLineInfo();
+        highlightHandler.removeCallbacks(highlightTask);
+        highlightHandler.postDelayed(highlightTask, 160);
+        scheduleLint(400);
+        updateUndoButtons();
+        code.post(() -> {
+            code.refreshLineNumbers();
+            syncScroller();
+        });
+    }
+
+    // ---- GitHub updates ----
+
+    private String currentVersionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "1.7";
+        }
+    }
+
+    private void checkForUpdates(boolean manual) {
+        if (updateChecking) {
+            if (manual) {
+                toast(L.get("updateChecking"));
+            }
+            return;
+        }
+        updateChecking = true;
+        final String localVersion = currentVersionName();
+        if (manual) {
+            toast(L.get("updateChecking"));
+        }
+        new Thread(() -> {
+            UpdateChecker.Result res = UpdateChecker.fetchLatest();
+            runOnUiThread(() -> {
+                updateChecking = false;
+                handleUpdateResult(res, localVersion, manual);
+            });
+        }, "pyide-update").start();
+    }
+
+    private void handleUpdateResult(UpdateChecker.Result res, String localVersion,
+                                    boolean manual) {
+        if (res.error != null) {
+            if (manual) {
+                toast(L.get("updateCheckFailed") + res.error);
+            }
+            return;
+        }
+        prefs.edit().putLong(L.KEY_UPDATE_LAST_CHECK, System.currentTimeMillis()).apply();
+        int cmp = UpdateChecker.compareVersions(res.version, localVersion);
+        if (cmp > 0) {
+            showUpdateDialog(localVersion, res);
+        } else if (cmp == 0) {
+            if (manual) {
+                toast(String.format(L.get("updateUpToDate"), localVersion));
+            }
+        } else {
+            if (manual) {
+                toast(String.format(L.get("updateLocalNewer"), localVersion, res.version));
+            }
+        }
+    }
+
+    private void showUpdateDialog(String localVersion, UpdateChecker.Result res) {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("updateAvailableTitle")));
+        String notes = res.notes == null ? "" : res.notes.trim();
+        if (notes.length() > 1500) {
+            notes = notes.substring(0, 1500) + "…";
+        }
+        if (notes.isEmpty()) {
+            notes = L.get("updateBodyEmpty");
+        }
+        TextView msg = new TextView(this);
+        msg.setText(String.format(L.get("updateVersionLine"), localVersion, res.version)
+                + "\n\n" + L.get("updateChangelog") + "\n" + notes);
+        msg.setTextSize(14);
+        msg.setTextColor(theme.text);
+        msg.setLineSpacing(px(2), 1f);
+        ScrollView scroll = new ScrollView(this);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                (int) (getResources().getDisplayMetrics().heightPixels * 0.45f)));
+        scroll.addView(msg);
+        layout.addView(scroll);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(
+                dialogButton(L.get("updateLater"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }),
+                dialogButton(L.get("updateInstall"), theme.accent, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    installUpdate(res);
+                })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void installUpdate(UpdateChecker.Result res) {
+        if (res.apkUrl == null || res.apkUrl.isEmpty()) {
+            if (res.pageUrl != null && !res.pageUrl.isEmpty()) {
+                toast(L.get("updateNoApk"));
+                openUrl(res.pageUrl);
+            } else {
+                toast(L.get("updateCheckFailed") + "no apk");
+            }
+            return;
+        }
+        try {
+            String fileName = "PyIDE-" + res.version + ".apk";
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(res.apkUrl));
+            req.setMimeType("application/vnd.android.package-archive");
+            req.setTitle(fileName);
+            req.setDescription("PyIDE " + res.version);
+            req.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalFilesDir(this,
+                    android.os.Environment.DIRECTORY_DOWNLOADS, fileName);
+            dm.enqueue(req);
+            toast(L.get("updateDownloadStarted"));
+        } catch (Exception e) {
+            toast(L.get("updateOpenedPage"));
+            if (res.pageUrl != null && !res.pageUrl.isEmpty()) {
+                openUrl(res.pageUrl);
+            } else {
+                openUrl(res.apkUrl);
+            }
+        }
+    }
+
+    private void openUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            toast(L.get("updateCheckFailed") + e.getMessage());
+        }
     }
 
     private void removeIndent() {
@@ -4073,6 +4479,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     @Override
     protected void onDestroy() {
         highlightHandler.removeCallbacks(highlightTask);
+        highlightHandler.removeCallbacks(autoUpdateTask);
         lintHandler.removeCallbacks(lintTask);
         boolean keepRunning = running && prefs != null
                 && prefs.getBoolean(L.KEY_BACKGROUND_RUN, false);

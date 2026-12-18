@@ -191,6 +191,36 @@
             android:background="#252526">
 
             <Button
+                android:id="@+id/quickUndo"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="↶"
+                android:textSize="16sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
+                android:id="@+id/quickRedo"
+                style="?android:attr/borderlessButtonStyle"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_weight="1"
+                android:text="↷"
+                android:textSize="16sp"
+                android:maxLines="1"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:padding="0dp"
+                android:textColor="#dddddd"
+                android:background="?android:attr/selectableItemBackground" />
+
+            <Button
                 android:id="@+id/quickTab"
                 style="?android:attr/borderlessButtonStyle"
                 android:layout_width="0dp"

@@ -83,6 +83,48 @@ public class Theme {
             0xFF6CB6FF, 0xFF1F3A5F, 0xFF808080,
             0xFFFFD580, 0xFFB5CEA8);
 
+    public static final Theme MONO_INDUSTRIAL = new Theme(
+            "mono_industrial", 0xFF222222, 0xFF2B2B2B, 0xFF2B2B2B, 0xFFDDDDDD, 0xFF666666,
+            0xFFFF9D00, 0xFFFFEE80, 0xFF666666, 0xFFFF9D00,
+            0xFF1A1A1A, 0xFFDDDDDD, 0xFF333333, 0xFFEEEEEE,
+            0xFFFF9D00, 0xFF444444, 0xFF888888,
+            0xFFFFB454, 0xFFA5C261);
+
+    public static final Theme MERBIVORE = new Theme(
+            "merbivore", 0xFF161616, 0xFF202020, 0xFF1F1F1F, 0xFFE6E1DC, 0xFF555555,
+            0xFFFC6F20, 0xFFA5C261, 0xFF555555, 0xFFFC6F20,
+            0xFF101010, 0xFFE6E1DC, 0xFF2A2A2A, 0xFFE6E1DC,
+            0xFFFC6F20, 0xFF404040, 0xFF888888,
+            0xFFFFE600, 0xFFFC6F20);
+
+    public static final Theme MERBIVORE_SOFT = new Theme(
+            "merbivore_soft", 0xFF1C1C1C, 0xFF262626, 0xFF242424, 0xFFE6E1DC, 0xFF666666,
+            0xFFE8853A, 0xFF9DBF6A, 0xFF666666, 0xFFE8853A,
+            0xFF151515, 0xFFE6E1DC, 0xFF323232, 0xFFE6E1DC,
+            0xFFE8853A, 0xFF454545, 0xFF929292,
+            0xFFE5C07B, 0xFFE8853A);
+
+    public static final Theme IDLE_FINGERS = new Theme(
+            "idle_fingers", 0xFF323232, 0xFF3A3A3A, 0xFF3A3A3A, 0xFFFFFFFF, 0xFF7E7E7E,
+            0xFFFFF700, 0xFFA5C261, 0xFF7E7E7E, 0xFFFFF700,
+            0xFF2A2A2A, 0xFFE8E8E8, 0xFF454545, 0xFFFFFFFF,
+            0xFFFFF700, 0xFF4A4A4A, 0xFF9A9A9A,
+            0xFFFFE792, 0xFFFF9800);
+
+    public static final Theme GRUVBOX_DARK_HARD = new Theme(
+            "gruvbox_dark_hard", 0xFF1D2021, 0xFF282828, 0xFF282828, 0xFFEBDBB2, 0xFF7C6F64,
+            0xFFFB4934, 0xFFB8BB26, 0xFF928374, 0xFFFABD2F,
+            0xFF171918, 0xFFEBDBB2, 0xFF3C3836, 0xFFEBDBB2,
+            0xFFFABD2F, 0xFF504945, 0xFFA89984,
+            0xFF8EC07C, 0xFFD3869B);
+
+    public static final Theme GITHUB_DARK = new Theme(
+            "github_dark", 0xFF0D1117, 0xFF161B22, 0xFF161B22, 0xFFC9D1D9, 0xFF6E7681,
+            0xFFFF7B72, 0xFFA5D6FF, 0xFF8B949E, 0xFF58A6FF,
+            0xFF010409, 0xFFC9D1D9, 0xFF21262D, 0xFFC9D1D9,
+            0xFF58A6FF, 0xFF264F78, 0xFF8B949E,
+            0xFFD2A8FF, 0xFF79C0FF);
+
     public static Theme byKey(String key) {
         if ("light".equals(key)) {
             return LIGHT;
@@ -95,6 +137,24 @@ public class Theme {
         }
         if ("dracula".equals(key)) {
             return DRACULA;
+        }
+        if ("mono_industrial".equals(key)) {
+            return MONO_INDUSTRIAL;
+        }
+        if ("merbivore".equals(key)) {
+            return MERBIVORE;
+        }
+        if ("merbivore_soft".equals(key)) {
+            return MERBIVORE_SOFT;
+        }
+        if ("idle_fingers".equals(key)) {
+            return IDLE_FINGERS;
+        }
+        if ("gruvbox_dark_hard".equals(key)) {
+            return GRUVBOX_DARK_HARD;
+        }
+        if ("github_dark".equals(key)) {
+            return GITHUB_DARK;
         }
         return DARK;
     }
