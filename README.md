@@ -10,6 +10,7 @@
 
 <p align="center">
   <a href="https://github.com/bogdangotj/PyIDE/releases/latest"><img src="https://img.shields.io/github/v/release/bogdangotj/PyIDE?label=release&color=1565C0" alt="Latest release"></a>
+  <a href="https://github.com/bogdangotj/PyIDE/actions/workflows/build.yml"><img src="https://github.com/bogdangotj/PyIDE/actions/workflows/build.yml/badge.svg" alt="Build APK"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License">
   <img src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?logo=android&logoColor=white" alt="Android 7.0+">
   <img src="https://img.shields.io/badge/Python-3.15-3776AB?logo=python&logoColor=white" alt="Python 3.15">
