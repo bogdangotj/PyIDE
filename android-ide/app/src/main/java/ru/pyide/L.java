@@ -27,6 +27,9 @@ public class L {
     public static final String KEY_LINT_AUTO = "lint_auto";
     public static final String KEY_BACKGROUND_RUN = "background_run";
     public static final String KEY_UPDATE_LAST_CHECK = "update_last_check";
+    public static final String KEY_ENCODING = "encoding";
+    public static final String KEY_SHOW_INVISIBLE = "show_invisible";
+    public static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
 
     private static final Map<String, String> EN = new HashMap<>();
     private static final Map<String, String> RU = new HashMap<>();
@@ -183,6 +186,42 @@ public class L {
         EN.put("fontIbmPlex", "IBM Plex Mono");
         EN.put("fontUbuntuMono", "Ubuntu Mono");
         EN.put("fontMonocraft", "Monocraft");
+        EN.put("fontRobotoMono", "Roboto Mono");
+        EN.put("gotoLine", "Go to line");
+        EN.put("gotoLineTitle", "Go to line");
+        EN.put("gotoLineLabel", "Line");
+        EN.put("gotoLineColumn", "Character (optional)");
+        EN.put("encoding", "File encoding");
+        EN.put("encodingHint", "Encoding used to open files. Files are saved as UTF-8.");
+        EN.put("showInvisible", "Show invisible characters");
+        EN.put("showInvisibleHint", "Spaces, tabs and line ends");
+        EN.put("keepScreenOn", "Keep screen on while running");
+        EN.put("pypipInstall", "Install PyPIP");
+        EN.put("pypipInstallTitle", "Install PyPIP");
+        EN.put("pypipInstallQuestion", "Choose the PyPIP version to download:");
+        EN.put("pypipVersionModern", "PyPIP 3.0 (modern)");
+        EN.put("pypipVersionOld", "PyPIP 2.0 (old, much worse)");
+        EN.put("pypipVersionOldHint", "2.0 has no wheel cache limit, no index cache, no version search and no rollback.");
+        EN.put("pypipDownloading", "Downloading PyPIP %1$s...");
+        EN.put("installPermTitle", "Allow installing updates");
+        EN.put("installPermText", "Android needs your permission to install APK files from PyIDE. Open the settings and turn on Allow from this source.");
+        EN.put("installPermOpen", "Open settings");
+        EN.put("installPermNeeded", "Allow PyIDE to install apps first");
+        EN.put("updateInstalling", "Downloaded. Opening the installer...");
+        EN.put("updateDownloadFailed", "Download failed: ");
+        EN.put("movedToTrash", "Moved to trash: ");
+        EN.put("trash", "Trash");
+        EN.put("trashTitle", "Trash");
+        EN.put("trashEmpty", "Trash is empty");
+        EN.put("restore", "Restore");
+        EN.put("restored", "Restored: ");
+        EN.put("restoreFailed", "Cannot restore: ");
+        EN.put("emptyTrash", "Empty trash");
+        EN.put("emptyTrashTitle", "Empty trash?");
+        EN.put("emptyTrashText", "Permanently delete all files in the trash?");
+        EN.put("trashEmptied", "Trash emptied");
+        EN.put("deletePermanentlyTitle", "Delete permanently?");
+        EN.put("deletePermanently", "Delete");
         EN.put("lintAuto", "Check code automatically (linter)");
         EN.put("lintStatusOk", "Lint: no issues");
         EN.put("lintShort", "Lint:");
@@ -236,7 +275,7 @@ public class L {
         EN.put("pypipLocalNewer", "Installed PyPIP %1$s is newer than on GitHub (%2$s)");
         EN.put("pypipUpdateTitle", "PyPIP update");
         EN.put("pypipInstalled", "Installed: %1$s");
-        EN.put("pypipUpdateNeeded", "PyIDE 1.7.1 works best with PyPIP 3.0.");
+        EN.put("pypipUpdateNeeded", "PyIDE 1.8 works best with PyPIP 3.0.");
         EN.put("helpUpdates",
                 "Updates\n\n"
                 + "PyIDE checks GitHub for a new release when it starts, no more than "
@@ -261,8 +300,9 @@ public class L {
                 + "Tap the folder icon to open saved scripts (.py, .pyc) and text files "
                 + "(.txt). The menu has New file, Save and Save as.\n\n"
                 + ".txt files open as plain text: no syntax highlight and no run.\n\n"
-                + "In the Open script window tap ✕ next to a file to delete it. "
-                + "A deleted open file closes its tab.\n");
+                + "In the Open script window tap ✕ next to a file to move it to the "
+                + "trash. An open file closes its tab. Open Trash in the same window "
+                + "to restore a file or to empty the trash.\n");
         EN.put("helpEditor",
                 "Editor\n\n"
                 + "Tab inserts 4 spaces, the crossed-out Tab removes them. Brackets and "
@@ -275,8 +315,12 @@ public class L {
                 + "The linter (pyflakes) checks the code while you type and shows a status "
                 + "line under the editor. A short first error is shown right in this line; "
                 + "tap it to see all issues. Turn it off in Settings > Editor.\n\n"
+                + "Go to line in the menu jumps to a line and, if you want, to a "
+                + "character in that line.\n\n"
                 + "Line numbers are in Settings > Editor: turn them on or off and pick "
-                + "Left or Right.\n");
+                + "Left or Right. Settings > Editor also has Show invisible characters "
+                + "(spaces, tabs and line ends) and File encoding (UTF-8, GBK, GB2312) "
+                + "for opening files.\n");
         EN.put("helpMenu",
                 "Top-right menu (three dots)\n\n"
                 + "New file, Save, Save as, Undo, Redo, Find and replace, Format code, "
@@ -306,7 +350,9 @@ public class L {
                 + "pypip install <pkg>..., pypip rollback <pkg>, pypip clear.\n\n"
                 + "In Settings > Run tap Check for pip updates. The same tab has "
                 + "Check PyPIP updates: it compares the installed helper with the "
-                + "latest PyPIP release on GitHub and offers to download it.\n");
+                + "latest PyPIP release on GitHub and offers to download it. If PyPIP "
+                + "is not installed, the button Install PyPIP offers PyPIP 3.0 (modern) "
+                + "or PyPIP 2.0 (old, much worse).\n");
         EN.put("helpSettings",
                 "Settings\n\n"
                 + "Tabs: General, Appearance, Editor, Run. The search field finds settings "
@@ -316,9 +362,10 @@ public class L {
                 + "AMOLED, Mono Industrial, Merbivore, Merbivore Soft, Idle Fingers, "
                 + "Gruvbox Dark Hard, GitHub Dark.\n"
                 + "Editor: font size, line numbers and their side, autocomplete, "
-                + "auto-pairs, automatic linter.\n"
-                + "Run: autosave before run, work in background, Python version archive, "
-                + "pip updates.\n\n"
+                + "auto-pairs, automatic linter, invisible characters, file encoding "
+                + "(UTF-8, GBK, GB2312).\n"
+                + "Run: autosave before run, work in background, keep screen on while "
+                + "running, Python version archive, pip and PyPIP updates.\n\n"
                 + "The Python version archive is a .tar.gz file (as on python.org). "
                 + "It is unpacked and its Lib folder is used first for imports, so "
                 + "the standard library comes from the archive. The interpreter core "
@@ -507,6 +554,42 @@ public class L {
         RU.put("fontIbmPlex", "IBM Plex Mono");
         RU.put("fontUbuntuMono", "Ubuntu Mono");
         RU.put("fontMonocraft", "Monocraft");
+        RU.put("fontRobotoMono", "Roboto Mono");
+        RU.put("gotoLine", "Перейти к строке");
+        RU.put("gotoLineTitle", "Перейти к строке");
+        RU.put("gotoLineLabel", "Строка");
+        RU.put("gotoLineColumn", "Символ (необязательно)");
+        RU.put("encoding", "Кодировка файлов");
+        RU.put("encodingHint", "Кодировка для открытия файлов. Сохраняются файлы в UTF-8.");
+        RU.put("showInvisible", "Показывать невидимые символы");
+        RU.put("showInvisibleHint", "Пробелы, табуляции и концы строк");
+        RU.put("keepScreenOn", "Не выключать экран во время выполнения");
+        RU.put("pypipInstall", "Установить PyPIP");
+        RU.put("pypipInstallTitle", "Установка PyPIP");
+        RU.put("pypipInstallQuestion", "Выберите версию PyPIP для загрузки:");
+        RU.put("pypipVersionModern", "PyPIP 3.0 (современная)");
+        RU.put("pypipVersionOld", "PyPIP 2.0 (старая, намного хуже)");
+        RU.put("pypipVersionOldHint", "В 2.0 нет лимита кэша колёс, кэша индексов, поиска версий и отката.");
+        RU.put("pypipDownloading", "Загрузка PyPIP %1$s...");
+        RU.put("installPermTitle", "Разрешите установку обновлений");
+        RU.put("installPermText", "Android нужно ваше разрешение на установку APK из PyIDE. Откройте настройки и включите «Разрешить установку из этого источника».");
+        RU.put("installPermOpen", "Открыть настройки");
+        RU.put("installPermNeeded", "Сначала разрешите PyIDE устанавливать приложения");
+        RU.put("updateInstalling", "Загружено. Открываю установщик...");
+        RU.put("updateDownloadFailed", "Ошибка загрузки: ");
+        RU.put("movedToTrash", "Перемещено в корзину: ");
+        RU.put("trash", "Корзина");
+        RU.put("trashTitle", "Корзина");
+        RU.put("trashEmpty", "Корзина пуста");
+        RU.put("restore", "Восстановить");
+        RU.put("restored", "Восстановлено: ");
+        RU.put("restoreFailed", "Не удалось восстановить: ");
+        RU.put("emptyTrash", "Очистить корзину");
+        RU.put("emptyTrashTitle", "Очистить корзину?");
+        RU.put("emptyTrashText", "Навсегда удалить все файлы из корзины?");
+        RU.put("trashEmptied", "Корзина очищена");
+        RU.put("deletePermanentlyTitle", "Удалить навсегда?");
+        RU.put("deletePermanently", "Удалить");
         RU.put("lintAuto", "Проверять код автоматически (линтер)");
         RU.put("lintStatusOk", "Линтер: ошибок нет");
         RU.put("lintShort", "Линтер:");
@@ -560,7 +643,7 @@ public class L {
         RU.put("pypipLocalNewer", "Установлен PyPIP %1$s — новее, чем на GitHub (%2$s)");
         RU.put("pypipUpdateTitle", "Обновление PyPIP");
         RU.put("pypipInstalled", "Установлен: %1$s");
-        RU.put("pypipUpdateNeeded", "PyIDE 1.7.1 лучше всего работает с PyPIP 3.0.");
+        RU.put("pypipUpdateNeeded", "PyIDE 1.8 лучше всего работает с PyPIP 3.0.");
         RU.put("helpUpdates",
                 "Обновления\n\n"
                 + "При запуске PyIDE проверяет на GitHub новый релиз, не чаще одного "
@@ -586,8 +669,9 @@ public class L {
                 + "Значок папки открывает сохранённые скрипты (.py, .pyc) и текстовые "
                 + "файлы (.txt). В меню есть Новый файл, Сохранить и Сохранить как.\n\n"
                 + "Файлы .txt открываются как обычный текст: без подсветки и без запуска.\n\n"
-                + "В окне открытия нажмите ✕ рядом с файлом, чтобы удалить его. "
-                + "Открытый удалённый файл закрывает свою вкладку.\n");
+                + "В окне открытия нажмите ✕ рядом с файлом, чтобы переместить его "
+                + "в корзину. Открытый файл закрывает свою вкладку. Откройте Корзину "
+                + "в том же окне, чтобы восстановить файл или очистить корзину.\n");
         RU.put("helpEditor",
                 "Редактор\n\n"
                 + "Tab ставит 4 пробела, зачёркнутый Tab убирает их. Скобки и кавычки "
@@ -601,8 +685,12 @@ public class L {
                 + "строку статуса под редактором. Короткая первая ошибка показывается "
                 + "прямо в этой строке; нажмите на неё, чтобы увидеть все замечания. "
                 + "Выключается в Настройки > Редактор.\n\n"
+                + "Перейти к строке в меню переносит курсор на нужную строку и, "
+                + "если нужно, на символ в ней.\n\n"
                 + "Номера строк включаются в Настройки > Редактор, там же выбор "
-                + "слева или справа.\n");
+                + "слева или справа. Там же есть Показывать невидимые символы "
+                + "(пробелы, табуляции и концы строк) и Кодировка файлов "
+                + "(UTF-8, GBK, GB2312) для открытия файлов.\n");
         RU.put("helpMenu",
                 "Меню справа вверху (три точки)\n\n"
                 + "Новый файл, Сохранить, Сохранить как, Отменить, Повторить, "
@@ -635,7 +723,8 @@ public class L {
                 + "В Настройки > Запуск нажмите Проверить обновления pip. Там же "
                 + "есть Проверить обновления PyPIP: приложение сравнит установленный "
                 + "помощник с последним релизом PyPIP на GitHub и предложит скачать "
-                + "новый.\n");
+                + "новый. Если PyPIP не установлен, кнопка Установить PyPIP предложит "
+                + "PyPIP 3.0 (современную) или PyPIP 2.0 (старую, намного хуже).\n");
         RU.put("helpSettings",
                 "Настройки\n\n"
                 + "Вкладки: Главное, Вид, Редактор, Запуск. Поиск находит настройки "
@@ -645,9 +734,10 @@ public class L {
                 + "Mono Industrial, Merbivore, Merbivore Soft, Idle Fingers, "
                 + "Gruvbox Dark Hard, GitHub Dark.\n"
                 + "Редактор: размер шрифта, номера строк и их сторона, автодополнение, "
-                + "автозакрытие скобок, автоматический линтер.\n"
-                + "Запуск: автосохранение перед запуском, работа в фоне, архив версии "
-                + "Python, обновления pip.\n\n"
+                + "автозакрытие скобок, автоматический линтер, невидимые символы, "
+                + "кодировка файлов (UTF-8, GBK, GB2312).\n"
+                + "Запуск: автосохранение перед запуском, работа в фоне, «не выключать "
+                + "экран во время выполнения», архив версии Python, обновления pip и PyPIP.\n\n"
                 + "Архив версии Python — файл .tar.gz (как на сайте python.org). "
                 + "Он распаковывается, его папка Lib ставится первой в путь импорта, "
                 + "поэтому стандартная библиотека берётся из архива. Ядро "

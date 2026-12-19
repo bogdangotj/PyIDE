@@ -35,15 +35,20 @@ public final class UpdateChecker {
 
     /** Latest PyIDE release (tags like v1.7). */
     public static Result fetchLatest() {
-        return fetchRelease(false);
+        return fetchRelease(false, null);
     }
 
     /** Latest PyPIP release (tags like pypip-v3.0). */
     public static Result fetchLatestPypip() {
-        return fetchRelease(true);
+        return fetchRelease(true, null);
     }
 
-    private static Result fetchRelease(boolean pypip) {
+    /** PyPIP release with the exact version (for example 3.0 or 2.0). */
+    public static Result fetchPypipVersion(String version) {
+        return fetchRelease(true, version);
+    }
+
+    private static Result fetchRelease(boolean pypip, String wantVersion) {
         Result out = new Result();
         out.isPypip = pypip;
         HttpURLConnection conn = null;
@@ -79,7 +84,8 @@ public final class UpdateChecker {
                 String tag = rel.optString("tag_name", "").trim();
                 if (pypip) {
                     Matcher m = PYPIP_TAG.matcher(tag);
-                    if (m.matches()) {
+                    if (m.matches()
+                            && (wantVersion == null || wantVersion.equals(m.group(1)))) {
                         obj = rel;
                         version = m.group(1);
                         break;

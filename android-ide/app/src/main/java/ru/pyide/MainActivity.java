@@ -4,10 +4,12 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
+import android.content.BroadcastReceiver;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
@@ -27,6 +29,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.text.Editable;
 import android.text.Layout;
 import android.text.Selection;
@@ -40,6 +43,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.view.WindowInsetsController;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -70,6 +74,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
+import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -128,11 +133,11 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private static final int REQ_NOTIF = 1006;
 
     private static final String[] MENU_ITEM_KEYS = {"newFile", "save", "saveAs",
-            "undo", "redo", "findReplace", "formatCode", "compilePyc", "copyOutput",
-            "clearOutput", "backToOutput", "help", "settings", "info"};
+            "undo", "redo", "gotoLine", "findReplace", "formatCode", "compilePyc",
+            "copyOutput", "clearOutput", "backToOutput", "help", "settings", "info"};
     private static final int[] MENU_ITEM_ICONS = {R.drawable.ic_new, R.drawable.ic_save,
             R.drawable.ic_save_as, R.drawable.ic_undo, R.drawable.ic_redo,
-            R.drawable.ic_search, R.drawable.ic_format,
+            R.drawable.ic_goto_line, R.drawable.ic_search, R.drawable.ic_format,
             R.drawable.ic_binary, R.drawable.ic_copy, R.drawable.ic_clear,
             R.drawable.ic_terminal, R.drawable.ic_help, R.drawable.ic_settings,
             R.drawable.ic_info};
@@ -205,6 +210,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private int drawerWidth = 300;
 
     private File scriptsDir;
+    private File trashDir;
     private File pylibDir;
     private File currentFile;
     private Uri currentUri;
@@ -277,6 +283,10 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
 
     private boolean updateChecking = false;
     private boolean pypipChecking = false;
+    private UpdateChecker.Result pendingUpdate;
+    private UpdateChecker.Result activeDownload;
+    private long activeDownloadId = -1;
+    private BroadcastReceiver downloadReceiver;
     private final Runnable autoUpdateTask = () -> checkForUpdates(false);
 
     private LinearLayout settingsOverlay;
@@ -325,6 +335,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         if (!scriptsDir.exists()) {
             scriptsDir.mkdirs();
         }
+        trashDir = new File(getFilesDir(), "trash");
         pylibDir = new File(getFilesDir(), "pylib");
 
         root = findViewById(R.id.root);
@@ -544,7 +555,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         if (main.exists()) {
             mainText = readFile(main);
         } else {
-            mainText = "print(\"Hello from Python on Android!\")\n";
+            mainText = "print(\":)\")\n";
             writeFile(main, mainText);
         }
         EditorTab initial = new EditorTab();
@@ -732,8 +743,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
 
     // ---- Fonts ----
 
-    private void applyFont() {
-        String key = prefs.getString(L.KEY_FONT, "system");
+    private Typeface typefaceForKey(String key) {
         Typeface tf = Typeface.MONOSPACE;
         try {
             if ("jetbrains".equals(key)) {
@@ -754,6 +764,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                 tf = Typeface.createFromAsset(getAssets(), "fonts/ubuntu_mono.ttf");
             } else if ("monocraft".equals(key)) {
                 tf = Typeface.createFromAsset(getAssets(), "fonts/monocraft.ttf");
+            } else if ("robotomono".equals(key)) {
+                tf = Typeface.createFromAsset(getAssets(), "fonts/roboto_mono.ttf");
             } else if ("custom".equals(key)) {
                 String path = prefs.getString(L.KEY_CUSTOM_FONT, null);
                 if (path != null) {
@@ -766,9 +778,12 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         } catch (Exception e) {
             tf = Typeface.MONOSPACE;
         }
-        if (tf == null) {
-            tf = Typeface.MONOSPACE;
-        }
+        return tf != null ? tf : Typeface.MONOSPACE;
+    }
+
+    private void applyFont() {
+        String key = prefs.getString(L.KEY_FONT, "system");
+        Typeface tf = typefaceForKey(key);
         code.setTypeface(tf);
         output.setTypeface(tf);
         inputField.setTypeface(tf);
@@ -797,7 +812,27 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         boolean show = prefs.getBoolean(L.KEY_LINE_NUMBERS, true);
         boolean right = "right".equals(prefs.getString(L.KEY_LINE_NUM_POS, "left"));
         code.setLineNumberStyle(show, right, theme.labelText, code.getTextSize() * 0.85f);
+        boolean invisible = prefs.getBoolean(L.KEY_SHOW_INVISIBLE, false);
+        code.setInvisibleStyle(invisible, theme.labelText, code.getTextSize() * 0.85f);
         code.post(this::syncScroller);
+    }
+
+    private Charset openCharset() {
+        String key = prefs.getString(L.KEY_ENCODING, "utf-8");
+        try {
+            if ("gbk".equals(key)) {
+                return Charset.forName("GBK");
+            }
+            if ("gb2312".equals(key)) {
+                try {
+                    return Charset.forName("GB2312");
+                } catch (Exception e) {
+                    return Charset.forName("GBK");
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return StandardCharsets.UTF_8;
     }
 
     private static boolean isPlainName(String name) {
@@ -1193,6 +1228,10 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                     this::redoEdit);
             redoItem.setAlpha(canRedo() ? 1f : 0.4f);
             menu.addView(redoItem);
+        }
+        if (!isPyc && menuItemEnabled("gotoLine")) {
+            menu.addView(popupItem(R.drawable.ic_goto_line, L.get("gotoLine"), popup,
+                    this::showGoToLine));
         }
         if (!isPyc && menuItemEnabled("findReplace")) {
             menu.addView(popupItem(R.drawable.ic_search, L.get("findReplace"), popup,
@@ -2015,6 +2054,15 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             boolean pyc = f.getName().endsWith(".pyc");
             list.addView(fileRow(f, pyc, holder));
         }
+        File[] trashed = trashDir.listFiles();
+        int trashCount = trashed != null ? trashed.length : 0;
+        list.addView(menuRow(R.drawable.ic_clear,
+                L.get("trash") + (trashCount > 0 ? " (" + trashCount + ")" : ""), () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    showTrashDialog();
+                }));
         list.addView(menuRow(R.drawable.ic_device, L.get("openFromDevice"), () -> {
             if (holder[0] != null) {
                 holder[0].dismiss();
@@ -2220,7 +2268,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             } else {
                 String text;
                 try {
-                    text = new String(readUriBytes(uri), StandardCharsets.UTF_8);
+                    text = new String(readUriBytes(uri), openCharset());
                 } catch (Exception e) {
                     toast(L.get("cannotOpen") + e.getMessage());
                     return;
@@ -2539,7 +2587,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                         + "soft idle fingers gruvbox hard github тёмная светлая",
                 buildThemeControl()));
         all.add(new SettingSpec("appearance", L.get("tabAppearance"), L.get("font"),
-                "font шрифт ttf otf jetbrains source code hasklig nerd cascadia fira plex ubuntu monocraft",
+                "font шрифт ttf otf jetbrains source code hasklig nerd cascadia fira plex ubuntu monocraft roboto mono",
                 buildFontControl()));
         if ("custom".equals(prefs.getString(L.KEY_FONT, "system"))) {
             all.add(new SettingSpec("appearance", L.get("tabAppearance"),
@@ -2563,12 +2611,21 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("lintAuto"),
                 "lint linter pyflakes линтер проверка код code automatically",
                 buildCheckSetting(L.get("lintAuto"), L.KEY_LINT_AUTO, true)));
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("showInvisible"),
+                "invisible invisible characters show пробелы табуляция невидимые символы показать",
+                buildCheckSetting(L.get("showInvisible"), L.KEY_SHOW_INVISIBLE, false)));
+        all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("encoding"),
+                "encoding charset кодировка utf-8 utf8 gbk gb2312 открыть файл file",
+                buildEncodingControl()));
         all.add(new SettingSpec("run", L.get("tabRun"), L.get("autosave"),
                 "autosave автосохранение save сохранить запуск run",
                 buildCheckSetting(L.get("autosave"), L.KEY_AUTOSAVE, true)));
         all.add(new SettingSpec("run", L.get("tabRun"), L.get("backgroundRun"),
                 "background background run фон работать в фоне minimize свернуть",
                 buildCheckSetting(L.get("backgroundRun"), L.KEY_BACKGROUND_RUN, false)));
+        all.add(new SettingSpec("run", L.get("tabRun"), L.get("keepScreenOn"),
+                "keep screen on display экран не выключать выполнение run",
+                buildCheckSetting(L.get("keepScreenOn"), L.KEY_KEEP_SCREEN_ON, false)));
         all.add(new SettingSpec("run", L.get("tabRun"), L.get("pyArchive"),
                 "python version archive архив версии python tar.gz",
                 buildPyArchiveControl()));
@@ -2682,17 +2739,19 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         RadioGroup group = new RadioGroup(this);
         String[] keys = {"system", "jetbrains", "sourcecode",
                 "jetbrains_nerd", "hasklig_nerd", "cascadia", "fira", "plex",
-                "ubuntu", "monocraft", "custom"};
+                "ubuntu", "robotomono", "monocraft", "custom"};
         String[] names = {L.get("fontSystem"), L.get("fontJetBrains"),
                 L.get("fontSourceCode"), L.get("fontJetBrainsNerd"),
                 L.get("fontHaskligNerd"), L.get("fontCascadia"),
                 L.get("fontFira"), L.get("fontIbmPlex"),
-                L.get("fontUbuntuMono"), L.get("fontMonocraft"),
-                L.get("fontCustom")};
+                L.get("fontUbuntuMono"), L.get("fontRobotoMono"),
+                L.get("fontMonocraft"), L.get("fontCustom")};
         RadioButton[] buttons = new RadioButton[keys.length];
         for (int i = 0; i < keys.length; i++) {
             buttons[i] = radioButton(names[i], keys[i].equals(current), group);
             buttons[i].setTag(keys[i]);
+            buttons[i].setTypeface(typefaceForKey(keys[i]));
+            buttons[i].setTextSize(16);
         }
         group.setOnCheckedChangeListener((g, id) -> {
             for (RadioButton rb : buttons) {
@@ -2797,8 +2856,64 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                     RunService.stop(MainActivity.this);
                 }
             }
+            if (L.KEY_SHOW_INVISIBLE.equals(key)) {
+                applyLineNumbers();
+            }
+            if (L.KEY_KEEP_SCREEN_ON.equals(key) && running) {
+                setKeepScreenOn(isChecked);
+            }
         });
+        if (L.KEY_SHOW_INVISIBLE.equals(key)) {
+            TextView hint = new TextView(this);
+            hint.setText(L.get("showInvisibleHint"));
+            hint.setTextSize(12);
+            hint.setTextColor(theme.labelText);
+            hint.setPadding(px(30), 0, 0, px(4));
+            LinearLayout wrap = new LinearLayout(this);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.addView(box);
+            wrap.addView(hint);
+            return wrap;
+        }
         return box;
+    }
+
+    private void setKeepScreenOn(boolean on) {
+        if (on) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    private View buildEncodingControl() {
+        String current = prefs.getString(L.KEY_ENCODING, "utf-8");
+        RadioGroup group = new RadioGroup(this);
+        String[] keys = {"utf-8", "gbk", "gb2312"};
+        String[] names = {"UTF-8", "GBK", "GB2312"};
+        RadioButton[] buttons = new RadioButton[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            buttons[i] = radioButton(names[i], keys[i].equals(current), group);
+            buttons[i].setTag(keys[i]);
+        }
+        group.setOnCheckedChangeListener((g, id) -> {
+            for (RadioButton rb : buttons) {
+                if (rb.getId() == id) {
+                    prefs.edit().putString(L.KEY_ENCODING,
+                            String.valueOf(rb.getTag())).apply();
+                }
+            }
+        });
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(group);
+        TextView hint = new TextView(this);
+        hint.setText(L.get("encodingHint"));
+        hint.setTextSize(12);
+        hint.setTextColor(theme.labelText);
+        hint.setPadding(px(4), 0, 0, px(4));
+        box.addView(hint);
+        return settingBox(L.get("encoding"), box);
     }
 
     // ---- File delete ----
@@ -2824,21 +2939,155 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         del.setBackgroundResource(R.drawable.row_bg);
         del.setClickable(true);
         del.setContentDescription(L.get("deleteFile"));
+        del.setContentDescription(L.get("deleteFile"));
         del.setOnClickListener(v -> {
             if (holder[0] != null) {
                 holder[0].dismiss();
             }
-            confirmDeleteFile(f);
+            moveToTrash(f);
         });
         row.addView(del);
         return row;
     }
 
-    private void confirmDeleteFile(final File f) {
+    private boolean moveFile(File from, File to) {
+        if (from.renameTo(to)) {
+            return true;
+        }
+        try (InputStream in = new FileInputStream(from);
+             OutputStream out = new FileOutputStream(to)) {
+            byte[] buf = new byte[32768];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            return from.delete();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void moveToTrash(File f) {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        for (EditorTab tab : new ArrayList<>(tabs)) {
+            if (f.equals(tab.file)) {
+                closeTab(tab);
+                break;
+            }
+        }
+        if (!trashDir.exists()) {
+            trashDir.mkdirs();
+        }
+        File dest = new File(trashDir, System.currentTimeMillis() + "_" + f.getName());
+        if (!f.exists() || !moveFile(f, dest)) {
+            toast(L.get("deleteFailed") + f.getName());
+            return;
+        }
+        toast(L.get("movedToTrash") + f.getName());
+        updateFab();
+        updateLineInfo();
+    }
+
+    private static String trashOriginalName(String name) {
+        int i = name.indexOf('_');
+        return i >= 0 && i + 1 < name.length() ? name.substring(i + 1) : name;
+    }
+
+    private static File uniqueTarget(File dir, String name) {
+        File target = new File(dir, name);
+        if (!target.exists()) {
+            return target;
+        }
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        for (int i = 1; i < 10000; i++) {
+            target = new File(dir, base + "_" + i + ext);
+            if (!target.exists()) {
+                return target;
+            }
+        }
+        return new File(dir, System.currentTimeMillis() + "_" + name);
+    }
+
+    private void showTrashDialog() {
+        File[] trashed = trashDir.listFiles();
+        if (trashed == null || trashed.length == 0) {
+            toast(L.get("trashEmpty"));
+            return;
+        }
+        final List<File> items = new ArrayList<>(Arrays.asList(trashed));
+        items.sort((a, b) -> b.getName().compareTo(a.getName()));
         LinearLayout layout = dialogContent();
-        layout.addView(dialogTitle(L.get("deleteFileTitle")));
+        layout.addView(dialogTitle(L.get("trashTitle")));
+        ScrollView scroll = new ScrollView(this);
+        int maxH = (int) (getResources().getDisplayMetrics().heightPixels * 0.5f);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.min(px(50) * (items.size() + 1), maxH)));
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(list);
+        final AlertDialog[] holder = new AlertDialog[1];
+        for (final File f : items) {
+            final String original = trashOriginalName(f.getName());
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            TextView name = menuRow(R.drawable.ic_file, original, () -> {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                restoreFromTrash(f);
+            });
+            row.addView(name, new LinearLayout.LayoutParams(0,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView del = new TextView(this);
+            del.setText("✕");
+            del.setTextSize(18);
+            del.setTextColor(theme.labelText);
+            del.setPadding(px(12), px(10), px(12), px(10));
+            del.setBackgroundResource(R.drawable.row_bg);
+            del.setClickable(true);
+            del.setContentDescription(L.get("deletePermanently"));
+            del.setOnClickListener(v -> confirmPermanentDelete(f, holder[0]));
+            row.addView(del);
+            list.addView(row);
+        }
+        layout.addView(scroll);
+        layout.addView(buttonsRow(
+                dialogButton(L.get("emptyTrash"), 0xFFE53935,
+                        () -> confirmEmptyTrash(holder[0])),
+                dialogButton(L.get("close"), theme.accent, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void restoreFromTrash(File f) {
+        if (running) {
+            toast(L.get("stopFirst"));
+            return;
+        }
+        String name = trashOriginalName(f.getName());
+        File target = uniqueTarget(scriptsDir, name);
+        if (!moveFile(f, target)) {
+            toast(L.get("restoreFailed") + name);
+            return;
+        }
+        toast(L.get("restored") + target.getName());
+    }
+
+    private void confirmPermanentDelete(final File f, final AlertDialog parent) {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("deletePermanentlyTitle")));
         TextView msg = new TextView(this);
-        msg.setText(f.getName());
+        msg.setText(trashOriginalName(f.getName()));
         msg.setTextSize(15);
         msg.setTextColor(theme.text);
         msg.setPadding(0, 0, 0, px(6));
@@ -2850,33 +3099,136 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                         holder[0].dismiss();
                     }
                 }),
-                dialogButton(L.get("deleteFile"), 0xFFE53935, () -> {
+                dialogButton(L.get("deletePermanently"), 0xFFE53935, () -> {
                     if (holder[0] != null) {
                         holder[0].dismiss();
                     }
-                    deleteInternalFile(f);
+                    if (parent != null) {
+                        parent.dismiss();
+                    }
+                    if (f.exists() && !f.delete()) {
+                        toast(L.get("deleteFailed") + f.getName());
+                    } else {
+                        toast(L.get("deleted") + trashOriginalName(f.getName()));
+                    }
                 })));
         holder[0] = showCustomDialog(layout);
     }
 
-    private void deleteInternalFile(File f) {
-        if (running) {
-            toast(L.get("stopFirst"));
+    private void confirmEmptyTrash(final AlertDialog parent) {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("emptyTrashTitle")));
+        TextView msg = new TextView(this);
+        msg.setText(L.get("emptyTrashText"));
+        msg.setTextSize(15);
+        msg.setTextColor(theme.text);
+        msg.setPadding(0, 0, 0, px(6));
+        layout.addView(msg);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(
+                dialogButton(L.get("cancel"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }),
+                dialogButton(L.get("emptyTrash"), 0xFFE53935, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    if (parent != null) {
+                        parent.dismiss();
+                    }
+                    File[] trashed = trashDir.listFiles();
+                    if (trashed != null) {
+                        for (File t : trashed) {
+                            t.delete();
+                        }
+                    }
+                    toast(L.get("trashEmptied"));
+                })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    // ---- Go to line ----
+
+    private void showGoToLine() {
+        dismissCompletion();
+        int offset = Math.max(0, code.getSelectionStart());
+        int line = 1;
+        int column = 1;
+        Layout layout = code.getLayout();
+        if (layout != null) {
+            line = layout.getLineForOffset(Math.min(offset, code.getText().length())) + 1;
+            column = offset - layout.getLineStart(line - 1) + 1;
+        }
+        LinearLayout layoutBox = dialogContent();
+        layoutBox.addView(dialogTitle(L.get("gotoLineTitle")));
+        TextView lineLabel = sectionLabel(L.get("gotoLineLabel"));
+        layoutBox.addView(lineLabel);
+        final EditText lineBox = styledInput("1", String.valueOf(line));
+        lineBox.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        layoutBox.addView(lineBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        TextView colLabel = sectionLabel(L.get("gotoLineColumn"));
+        layoutBox.addView(colLabel);
+        final EditText colBox = styledInput("1", String.valueOf(column));
+        colBox.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+        layoutBox.addView(colBox, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final AlertDialog[] holder = new AlertDialog[1];
+        final int initLine = line;
+        final int initCol = column;
+        layoutBox.addView(buttonsRow(
+                dialogButton(L.get("cancel"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }),
+                dialogButton(L.get("ok"), theme.accent, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    int wantLine = initLine;
+                    int wantCol = initCol;
+                    try {
+                        wantLine = Integer.parseInt(lineBox.getText().toString().trim());
+                    } catch (Exception ignored) {
+                    }
+                    try {
+                        String colText = colBox.getText().toString().trim();
+                        if (!colText.isEmpty()) {
+                            wantCol = Integer.parseInt(colText);
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    goToLine(wantLine, wantCol);
+                })));
+        holder[0] = showCustomDialog(layoutBox);
+    }
+
+    private void goToLine(int line, int column) {
+        Editable text = code.getText();
+        Layout layout = code.getLayout();
+        if (text == null || layout == null || layout.getLineCount() == 0) {
             return;
         }
-        for (EditorTab tab : new ArrayList<>(tabs)) {
-            if (f.equals(tab.file)) {
-                closeTab(tab);
-                break;
-            }
+        int targetLine = Math.max(1, Math.min(line, layout.getLineCount()));
+        int start = layout.getLineStart(targetLine - 1);
+        int end = layout.getLineEnd(targetLine - 1);
+        int lineEnd = end;
+        if (lineEnd > start && lineEnd <= text.length()
+                && text.charAt(lineEnd - 1) == '\n') {
+            lineEnd--;
         }
-        if (f.exists() && !f.delete()) {
-            toast(L.get("deleteFailed") + f.getName());
-            return;
-        }
-        toast(L.get("deleted") + f.getName());
-        updateFab();
+        int target = start + Math.max(0, column - 1);
+        target = Math.max(start, Math.min(target, lineEnd));
+        code.requestFocus();
+        code.setSelection(target);
+        int y = layout.getLineTop(targetLine - 1);
+        code.scrollTo(0, Math.max(0, y - code.getHeight() / 3));
         updateLineInfo();
+        highlightHandler.removeCallbacks(highlightTask);
+        highlightHandler.postDelayed(highlightTask, 80);
     }
 
     // ---- Find and replace ----
@@ -3388,12 +3740,76 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         info.setTextColor(theme.labelText);
         info.setPadding(0, 0, 0, px(6));
         box.addView(info);
-        Button check = dialogButton(L.get("checkPypipUpdates"), theme.accent,
-                () -> checkPypipUpdates(true));
-        check.setSingleLine(true);
-        box.addView(check, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (installed == null) {
+            Button install = dialogButton(L.get("pypipInstall"), theme.accent,
+                    this::showPypipInstallDialog);
+            install.setSingleLine(true);
+            box.addView(install, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        } else {
+            Button check = dialogButton(L.get("checkPypipUpdates"), theme.accent,
+                    () -> checkPypipUpdates(true));
+            check.setSingleLine(true);
+            box.addView(check, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         return settingBox(L.get("pypipSection"), box);
+    }
+
+    private void showPypipInstallDialog() {
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("pypipInstallTitle")));
+        TextView msg = new TextView(this);
+        msg.setText(L.get("pypipInstallQuestion"));
+        msg.setTextSize(15);
+        msg.setTextColor(theme.text);
+        msg.setPadding(0, 0, 0, px(6));
+        layout.addView(msg);
+        RadioGroup group = new RadioGroup(this);
+        RadioButton modern = radioButton(L.get("pypipVersionModern"), true, group);
+        modern.setTag("3.0");
+        RadioButton old = radioButton(L.get("pypipVersionOld"), false, group);
+        old.setTag("2.0");
+        layout.addView(group);
+        TextView hint = new TextView(this);
+        hint.setText(L.get("pypipVersionOldHint"));
+        hint.setTextSize(12);
+        hint.setTextColor(theme.labelText);
+        hint.setPadding(0, px(4), 0, px(8));
+        layout.addView(hint);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(
+                dialogButton(L.get("cancel"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                }),
+                dialogButton(L.get("updateInstall"), theme.accent, () -> {
+                    String version = "3.0";
+                    int checked = group.getCheckedRadioButtonId();
+                    if (checked == old.getId()) {
+                        version = "2.0";
+                    }
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    installPypipVersion(version);
+                })));
+        holder[0] = showCustomDialog(layout);
+    }
+
+    private void installPypipVersion(String version) {
+        toast(String.format(L.get("pypipDownloading"), version));
+        new Thread(() -> {
+            UpdateChecker.Result res = UpdateChecker.fetchPypipVersion(version);
+            runOnUiThread(() -> {
+                if (res.error != null) {
+                    toast(L.get("updateCheckFailed") + res.error);
+                    return;
+                }
+                installUpdate(res);
+            });
+        }, "pyide-pypip-install").start();
     }
 
     private void checkPypipUpdates(boolean manual) {
@@ -3718,8 +4134,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         studio.setPadding(0, 0, 0, px(10));
         layout.addView(studio);
 
-        String versionName = "1.7.1";
-        long versionCode = 11;
+        String versionName = "1.8";
+        long versionCode = 12;
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             versionName = pi.versionName;
@@ -3751,8 +4167,11 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         updatesBtn.setSingleLine(true);
         infoButtons.addView(updatesBtn, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        Button pypipUpdatesBtn = dialogButton(L.get("checkPypipUpdates"), theme.accent,
-                () -> checkPypipUpdates(true));
+        Button pypipUpdatesBtn = pypipVersion != null
+                ? dialogButton(L.get("checkPypipUpdates"), theme.accent,
+                        () -> checkPypipUpdates(true))
+                : dialogButton(L.get("pypipInstall"), theme.accent,
+                        this::showPypipInstallDialog);
         pypipUpdatesBtn.setSingleLine(true);
         LinearLayout.LayoutParams pypipLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3957,9 +4376,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private String currentVersionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception e) {
-            return "1.7.1";
-        }
+                    } catch (Exception e) {
+                return "1.8";
+            }
     }
 
     private void checkForUpdates(boolean manual) {
@@ -4048,6 +4467,48 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         holder[0] = showCustomDialog(layout);
     }
 
+    private boolean canInstallPackages() {
+        return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
+    }
+
+    private boolean ensureInstallPermission(UpdateChecker.Result res) {
+        if (canInstallPackages()) {
+            return true;
+        }
+        pendingUpdate = res;
+        LinearLayout layout = dialogContent();
+        layout.addView(dialogTitle(L.get("installPermTitle")));
+        TextView msg = new TextView(this);
+        msg.setText(L.get("installPermText"));
+        msg.setTextSize(15);
+        msg.setTextColor(theme.text);
+        msg.setLineSpacing(px(2), 1f);
+        msg.setPadding(0, 0, 0, px(6));
+        layout.addView(msg);
+        final AlertDialog[] holder = new AlertDialog[1];
+        layout.addView(buttonsRow(
+                dialogButton(L.get("updateLater"), theme.labelText, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    pendingUpdate = null;
+                }),
+                dialogButton(L.get("installPermOpen"), theme.accent, () -> {
+                    if (holder[0] != null) {
+                        holder[0].dismiss();
+                    }
+                    try {
+                        Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES);
+                        intent.setData(Uri.parse("package:" + getPackageName()));
+                        startActivity(intent);
+                    } catch (Exception e) {
+                        toast(L.get("installPermNeeded"));
+                    }
+                })));
+        holder[0] = showCustomDialog(layout);
+        return false;
+    }
+
     private void installUpdate(UpdateChecker.Result res) {
         if (res.apkUrl == null || res.apkUrl.isEmpty()) {
             if (res.pageUrl != null && !res.pageUrl.isEmpty()) {
@@ -4056,6 +4517,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             } else {
                 toast(L.get("updateCheckFailed") + "no apk");
             }
+            return;
+        }
+        if (!ensureInstallPermission(res)) {
             return;
         }
         try {
@@ -4070,7 +4534,10 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                     DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setDestinationInExternalFilesDir(this,
                     android.os.Environment.DIRECTORY_DOWNLOADS, fileName);
-            dm.enqueue(req);
+            long id = dm.enqueue(req);
+            activeDownload = res;
+            activeDownloadId = id;
+            registerDownloadReceiver();
             toast(L.get("updateDownloadStarted"));
         } catch (Exception e) {
             toast(L.get("updateOpenedPage"));
@@ -4079,6 +4546,87 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             } else {
                 openUrl(res.apkUrl);
             }
+        }
+    }
+
+    private void registerDownloadReceiver() {
+        if (downloadReceiver != null) {
+            return;
+        }
+        downloadReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1);
+                if (id != -1 && id == activeDownloadId) {
+                    handleDownloadFinished(id);
+                }
+            }
+        };
+        IntentFilter filter = new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE);
+        try {
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(downloadReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(downloadReceiver, filter);
+            }
+        } catch (Exception e) {
+            downloadReceiver = null;
+        }
+    }
+
+    private void handleDownloadFinished(long id) {
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        boolean ok = false;
+        try (Cursor c = dm.query(new DownloadManager.Query().setFilterById(id))) {
+            if (c != null && c.moveToFirst()) {
+                int idx = c.getColumnIndex(DownloadManager.COLUMN_STATUS);
+                int status = idx >= 0 ? c.getInt(idx) : -1;
+                ok = status == DownloadManager.STATUS_SUCCESSFUL;
+            }
+        } catch (Exception ignored) {
+        }
+        UpdateChecker.Result res = activeDownload;
+        activeDownload = null;
+        activeDownloadId = -1;
+        if (!ok) {
+            toast(L.get("updateDownloadFailed") + (res != null ? res.version : ""));
+            return;
+        }
+        if (res == null) {
+            return;
+        }
+        if (!ensureInstallPermission(res)) {
+            return;
+        }
+        try {
+            Uri uri = dm.getUriForDownloadedFile(id);
+            if (uri == null) {
+                throw new Exception("no file");
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            toast(L.get("updateInstalling"));
+        } catch (Exception e) {
+            toast(L.get("updateInstalling"));
+            if (res.pageUrl != null && !res.pageUrl.isEmpty()) {
+                openUrl(res.pageUrl);
+            }
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (pendingUpdate != null && canInstallPackages()) {
+            UpdateChecker.Result res = pendingUpdate;
+            pendingUpdate = null;
+            installUpdate(res);
+        }
+        if (settingsOverlay != null) {
+            rebuildSettings();
         }
     }
 
@@ -4257,6 +4805,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             {"IBM Plex Mono", "SIL Open Font License 1.1", "licenses/plex_license.txt"},
             {"Ubuntu Mono", "Ubuntu Font License 1.0", "licenses/ubuntu_ofl.txt"},
             {"Monocraft", "SIL Open Font License 1.1", "licenses/monocraft_ofl.txt"},
+            {"Roboto Mono", "SIL Open Font License 1.1",
+                    "licenses/roboto_mono_ofl.txt"},
             {"libxml2", "MIT License", "licenses/libxml2_license.txt"},
             {"libffi", "MIT License", "licenses/libffi_license.txt"},
             {"zlib", "zlib License", "licenses/zlib_license.txt"},
@@ -4353,7 +4903,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private String readFile(File file) {
         StringBuilder sb = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                new FileInputStream(file), StandardCharsets.UTF_8))) {
+                new FileInputStream(file), openCharset()))) {
             String line;
             boolean first = true;
             while ((line = reader.readLine()) != null) {
@@ -4464,6 +5014,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             ensureNotificationPermission();
             RunService.start(this);
         }
+        setKeepScreenOn(prefs.getBoolean(L.KEY_KEEP_SCREEN_ON, false));
         this.bridge = newBridge;
         Thread worker = new Thread(() -> {
             try {
@@ -4548,6 +5099,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     public void onFinished(int code) {
         running = false;
         RunService.stop(this);
+        setKeepScreenOn(false);
         updateFab();
         updateTitle();
         if (mode == MODE_CODE) {
@@ -4567,6 +5119,14 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         lintHandler.removeCallbacks(lintTask);
         boolean keepRunning = running && prefs != null
                 && prefs.getBoolean(L.KEY_BACKGROUND_RUN, false);
+        setKeepScreenOn(false);
+        if (downloadReceiver != null) {
+            try {
+                unregisterReceiver(downloadReceiver);
+            } catch (Exception ignored) {
+            }
+            downloadReceiver = null;
+        }
         if (!keepRunning) {
             RunService.stop(this);
             if (bridge != null) {
