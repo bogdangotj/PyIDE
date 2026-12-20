@@ -92,6 +92,10 @@
 | --- | --- | --- | --- |
 | ![Редактор](docs/screenshots/main.png) | ![Запуск](docs/screenshots/run.png) | ![Меню](docs/screenshots/menu.png) | ![Терминал](docs/screenshots/terminal.png) |
 
+| Справка | Поиск в справке | Настройки → Сеть |
+| --- | --- | --- |
+| ![Справка](docs/screenshots/help.png) | ![Поиск в справке](docs/screenshots/help_search.png) | ![Настройки → Сеть](docs/screenshots/network.png) |
+
 ## Сборка из исходников
 
 Что нужно: JDK 17, Android SDK (compileSdk 37), Python 3.15, Gradle 9.6.0.
