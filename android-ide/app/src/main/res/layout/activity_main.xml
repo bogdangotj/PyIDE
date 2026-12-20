@@ -604,6 +604,21 @@
             android:text="Settings" />
 
         <TextView
+            android:id="@+id/drawerHelp"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:padding="14dp"
+            android:paddingLeft="18dp"
+            android:drawableStart="@drawable/ic_help"
+            android:drawablePadding="16dp"
+            android:drawableTint="#ffffff"
+            android:gravity="center_vertical"
+            android:textSize="15sp"
+            android:textColor="#ffffff"
+            android:background="?android:attr/selectableItemBackground"
+            android:text="Help" />
+
+        <TextView
             android:id="@+id/drawerInfo"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"

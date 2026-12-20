@@ -1,6 +1,7 @@
 package ru.pyide;
 
 import android.Manifest;
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
@@ -34,17 +35,22 @@ import android.text.Editable;
 import android.text.Layout;
 import android.text.Selection;
 import android.text.Spannable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
+import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.view.WindowInsetsController;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -69,15 +75,19 @@ import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
@@ -176,6 +186,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private TextView drawerOpen;
     private TextView drawerSave;
     private TextView drawerSettings;
+    private TextView drawerHelp;
     private TextView drawerInfo;
     private TextView sectionRun;
     private ScrollView outputScroll;
@@ -235,7 +246,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private LinearLayout helpTabsRow;
     private HorizontalScrollView helpTabsScroll;
     private ScrollView helpScroll;
+    private EditText helpSearch;
     private String helpTab = "basics";
+    private String helpQuery = "";
 
     private final Handler highlightHandler = new Handler(Looper.getMainLooper());
     private final Runnable highlightTask = this::applyHighlight;
@@ -283,7 +296,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
 
     private boolean updateChecking = false;
     private boolean pypipChecking = false;
-    private UpdateChecker.Result pendingUpdate;
+    private Runnable pendingUpdateAction;
+    private UpdateChecker.Plan activePlan;
     private UpdateChecker.Result activeDownload;
     private long activeDownloadId = -1;
     private BroadcastReceiver downloadReceiver;
@@ -372,6 +386,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         drawerOpen = findViewById(R.id.drawerOpen);
         drawerSave = findViewById(R.id.drawerSave);
         drawerSettings = findViewById(R.id.drawerSettings);
+        drawerHelp = findViewById(R.id.drawerHelp);
         drawerInfo = findViewById(R.id.drawerInfo);
         sectionRun = findViewById(R.id.sectionRun);
         fastScroller = findViewById(R.id.fastScroller);
@@ -529,6 +544,10 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             closeDrawer();
             showSettings();
         });
+        drawerHelp.setOnClickListener(v -> {
+            closeDrawer();
+            showHelp();
+        });
         drawerInfo.setOnClickListener(v -> {
             closeDrawer();
             showInfo();
@@ -590,6 +609,54 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
 
     private int px(float dpValue) {
         return Math.round(dpValue * getResources().getDisplayMetrics().density);
+    }
+
+    // ---- Subtle Material You style animations ----
+
+    private boolean animationsEnabled() {
+        if (!prefs.getBoolean(L.KEY_ANIMATIONS, true)) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            return ValueAnimator.areAnimatorsEnabled();
+        }
+        return true;
+    }
+
+    private void animateIn(View view) {
+        if (view == null || !animationsEnabled()) {
+            return;
+        }
+        view.setAlpha(0f);
+        view.setTranslationY(px(10));
+        view.animate().alpha(1f).translationY(0f).setDuration(200)
+                .setInterpolator(new DecelerateInterpolator()).start();
+    }
+
+    private void animateOut(View view, Runnable after) {
+        if (view == null || !animationsEnabled()) {
+            after.run();
+            return;
+        }
+        view.animate().alpha(0f).translationY(px(8)).setDuration(140)
+                .withEndAction(after).start();
+    }
+
+    private void pressFeedback(View view) {
+        if (view == null || !animationsEnabled()) {
+            return;
+        }
+        view.setOnTouchListener((v, e) -> {
+            int action = e.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN) {
+                v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90)
+                        .setInterpolator(new DecelerateInterpolator()).start();
+            } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                v.animate().scaleX(1f).scaleY(1f).setDuration(140)
+                        .setInterpolator(new DecelerateInterpolator()).start();
+            }
+            return false;
+        });
     }
 
     // Android 15+ (API 35+) draws the app edge-to-edge and ignores window flags.
@@ -1119,6 +1186,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         row.setCompoundDrawablePadding(px(16));
         row.setClickable(true);
         row.setOnClickListener(v -> action.run());
+        pressFeedback(row);
         return row;
     }
 
@@ -1133,6 +1201,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         b.setMinWidth(0);
         b.setMinHeight(0);
         b.setOnClickListener(v -> action.run());
+        pressFeedback(b);
         return b;
     }
 
@@ -1159,6 +1228,13 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             int width = Math.min(px(520),
                     (int) (getResources().getDisplayMetrics().widthPixels * 0.92f));
             w.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        if (animationsEnabled()) {
+            content.setAlpha(0f);
+            content.setScaleX(0.95f);
+            content.setScaleY(0.95f);
+            content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(180)
+                    .setInterpolator(new DecelerateInterpolator()).start();
         }
         return dialog;
     }
@@ -1191,6 +1267,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         popup.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         popup.setElevation(px(8));
         popup.setOutsideTouchable(true);
+        if (animationsEnabled()) {
+            popup.setAnimationStyle(R.style.PopupAnim);
+        }
 
         boolean editorContext = mode == MODE_CODE && !showOutput;
         boolean codeFile = editorContext && !isPyc && !isPlainFile();
@@ -1415,7 +1494,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         drawerOffset.setTextColor(theme.labelText);
         drawer.setBackgroundColor(theme.panel);
         TextView[] rows = {drawerInterpreter, drawerTerminal, drawerPip,
-                drawerNew, drawerOpen, drawerSave, drawerSettings, drawerInfo};
+                drawerNew, drawerOpen, drawerSave, drawerSettings, drawerHelp,
+                drawerInfo};
         for (TextView row : rows) {
             row.setTextColor(theme.text);
             row.setCompoundDrawableTintList(ColorStateList.valueOf(theme.text));
@@ -1449,6 +1529,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         drawerOpen.setText(L.get("open"));
         drawerSave.setText(L.get("save"));
         drawerSettings.setText(L.get("settings"));
+        drawerHelp.setText(L.get("help"));
         drawerInfo.setText(L.get("info"));
         updateInputHint();
         updateTitle();
@@ -2484,6 +2565,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rebuildSettings();
+        animateIn(overlay);
     }
 
     private void closeSettings() {
@@ -2500,7 +2582,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         settingsTabsScroll = null;
         settingsBody = null;
         settingsScroll = null;
-        root.removeView(view);
+        animateOut(view, () -> root.removeView(view));
         applyFont();
         updateTitle();
         updateFab();
@@ -2537,11 +2619,11 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         settingsTabsScroll.setVisibility(searching ? View.GONE : View.VISIBLE);
 
         settingsTabsRow.removeAllViews();
-        String[] tabKeys = {"general", "appearance", "editor", "run"};
+        String[] tabKeys = {"general", "appearance", "editor", "run", "network"};
         String[] tabNames = {L.get("tabGeneral"), L.get("tabAppearance"),
-                L.get("tabEditor"), L.get("tabRun")};
+                L.get("tabEditor"), L.get("tabRun"), L.get("tabNetwork")};
         int[] tabIcons = {R.drawable.ic_settings, R.drawable.ic_font,
-                R.drawable.ic_python, R.drawable.ic_terminal};
+                R.drawable.ic_python, R.drawable.ic_terminal, R.drawable.ic_network};
         for (int i = 0; i < tabKeys.length; i++) {
             final String key = tabKeys[i];
             boolean selected = key.equals(settingsTab);
@@ -2564,6 +2646,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                     settingsSearch.setText("");
                 } else {
                     rebuildSettings();
+                    animateIn(settingsBody);
                 }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
@@ -2594,6 +2677,10 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                     L.get("pickFont"), "custom font свой шрифт файл выбрать pick",
                     buildCustomFontControl()));
         }
+        all.add(new SettingSpec("appearance", L.get("tabAppearance"), L.get("animations"),
+                "animations animation transitions анимации переходы плавность отклик",
+                buildCheckSetting(L.get("animations"), L.KEY_ANIMATIONS, true,
+                        L.get("animationsHint"))));
         all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("fontSize"),
                 "font size шрифт размер кегль", buildFontSizeControl()));
         all.add(new SettingSpec("editor", L.get("tabEditor"), L.get("lineNumbers"),
@@ -2629,11 +2716,14 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         all.add(new SettingSpec("run", L.get("tabRun"), L.get("pyArchive"),
                 "python version archive архив версии python tar.gz",
                 buildPyArchiveControl()));
-        all.add(new SettingSpec("run", L.get("tabRun"), L.get("checkPipUpdates"),
+        all.add(new SettingSpec("network", L.get("tabNetwork"), L.get("updateSection"),
+                "pyide update updates github обновление обновления проверить скачать patch патч",
+                buildAppUpdateControl()));
+        all.add(new SettingSpec("network", L.get("tabNetwork"), L.get("checkPipUpdates"),
                 "pip update upgrade обновления обновить проверить pip",
                 buildPipUpdateControl()));
-        all.add(new SettingSpec("run", L.get("tabRun"), L.get("pypipSection"),
-                "pypip helper helper update обновления помощник проверить обновить",
+        all.add(new SettingSpec("network", L.get("tabNetwork"), L.get("pypipSection"),
+                "pypip helper update обновления помощник проверить обновить",
                 buildPypipUpdateControl()));
 
         String lastSection = "";
@@ -2823,6 +2913,11 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     }
 
     private View buildCheckSetting(String title, String key, boolean defValue) {
+        return buildCheckSetting(title, key, defValue,
+                L.KEY_SHOW_INVISIBLE.equals(key) ? L.get("showInvisibleHint") : null);
+    }
+
+    private View buildCheckSetting(String title, String key, boolean defValue, String hintText) {
         CheckBox box = new CheckBox(this);
         box.setText(title);
         box.setTextSize(15);
@@ -2863,9 +2958,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                 setKeepScreenOn(isChecked);
             }
         });
-        if (L.KEY_SHOW_INVISIBLE.equals(key)) {
+        if (hintText != null) {
             TextView hint = new TextView(this);
-            hint.setText(L.get("showInvisibleHint"));
+            hint.setText(hintText);
             hint.setTextSize(12);
             hint.setTextColor(theme.labelText);
             hint.setPadding(px(30), 0, 0, px(4));
@@ -3431,25 +3526,60 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         helpOverlay = overlay;
 
         LinearLayout header = new LinearLayout(this);
-        header.setOrientation(LinearLayout.HORIZONTAL);
-        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setOrientation(LinearLayout.VERTICAL);
         header.setBackgroundColor(theme.toolbar);
-        header.setPadding(px(8), px(6), px(8), px(6));
+        header.setPadding(px(8), px(6), px(8), px(10));
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
         ImageButton back = new ImageButton(this);
         back.setImageResource(R.drawable.ic_back);
         back.setBackgroundColor(Color.TRANSPARENT);
         back.setColorFilter(theme.text);
         back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         back.setOnClickListener(v -> closeHelp());
-        header.addView(back, new LinearLayout.LayoutParams(px(44), px(44)));
+        top.addView(back, new LinearLayout.LayoutParams(px(44), px(44)));
         TextView title = new TextView(this);
         title.setText(L.get("helpTitle"));
         title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setTextColor(theme.text);
         title.setPadding(px(8), 0, 0, 0);
-        header.addView(title, new LinearLayout.LayoutParams(0,
+        top.addView(title, new LinearLayout.LayoutParams(0,
                 ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(top);
+
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setTextSize(15);
+        search.setHint(L.get("helpSearchHint"));
+        search.setTextColor(theme.text);
+        search.setHintTextColor(theme.hint);
+        search.setBackground(roundBg(theme.buttonBg, 10));
+        search.setPadding(px(12), px(9), px(12), px(9));
+        search.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        search.setText(helpQuery);
+        search.setSelection(search.getText().length());
+        search.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable s) {
+                helpQuery = s.toString();
+                rebuildHelp();
+            }
+        });
+        helpSearch = search;
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.topMargin = px(8);
+        header.addView(search, slp);
         overlay.addView(header, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -3477,6 +3607,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         root.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rebuildHelp();
+        animateIn(overlay);
     }
 
     private void closeHelp() {
@@ -3489,7 +3620,32 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         helpTabsRow = null;
         helpTabsScroll = null;
         helpScroll = null;
-        root.removeView(view);
+        helpSearch = null;
+        helpQuery = "";
+        animateOut(view, () -> root.removeView(view));
+    }
+
+    private CharSequence highlightHelpTokens(String line, String[] tokens) {
+        SpannableString span = new SpannableString(line);
+        String low = line.toLowerCase(Locale.ROOT);
+        for (String t : tokens) {
+            if (t.isEmpty()) {
+                continue;
+            }
+            int from = 0;
+            while (true) {
+                int idx = low.indexOf(t, from);
+                if (idx < 0) {
+                    break;
+                }
+                span.setSpan(new ForegroundColorSpan(theme.accent), idx,
+                        idx + t.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                span.setSpan(new StyleSpan(Typeface.BOLD), idx,
+                        idx + t.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                from = idx + t.length();
+            }
+        }
+        return span;
     }
 
     private void rebuildHelp() {
@@ -3505,6 +3661,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         String[] bodies = {L.get("helpBasics"), L.get("helpFiles"), L.get("helpEditor"),
                 L.get("helpMenu"), L.get("helpModes"), L.get("helpPip"),
                 L.get("helpSettings"), L.get("helpBackground"), L.get("helpUpdates")};
+        String query = helpQuery == null ? "" : helpQuery.trim().toLowerCase(Locale.ROOT);
+        boolean searching = !query.isEmpty();
+        helpTabsScroll.setVisibility(searching ? View.GONE : View.VISIBLE);
         helpTabsRow.removeAllViews();
         int selectedIndex = 0;
         for (int i = 0; i < keys.length; i++) {
@@ -3522,7 +3681,12 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             chip.setClickable(true);
             chip.setOnClickListener(v -> {
                 helpTab = key;
-                rebuildHelp();
+                if (!helpQuery.isEmpty() && helpSearch != null) {
+                    helpSearch.setText("");
+                } else {
+                    rebuildHelp();
+                    animateIn(helpBody);
+                }
             });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3530,12 +3694,99 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             helpTabsRow.addView(chip, lp);
         }
         helpBody.removeAllViews();
-        TextView text = new TextView(this);
-        text.setText(bodies[selectedIndex]);
-        text.setTextSize(15);
-        text.setTextColor(theme.text);
-        text.setLineSpacing(px(3), 1f);
-        helpBody.addView(text);
+        if (!searching) {
+            TextView text = new TextView(this);
+            text.setText(bodies[selectedIndex]);
+            text.setTextSize(15);
+            text.setTextColor(theme.text);
+            text.setLineSpacing(px(3), 1f);
+            helpBody.addView(text);
+            helpScroll.scrollTo(0, 0);
+            return;
+        }
+        String[] tokens = query.split("\\s+");
+        final List<Integer> hits = new ArrayList<>();
+        final int[] scores = new int[keys.length];
+        for (int i = 0; i < keys.length; i++) {
+            String hay = (names[i] + "\n" + bodies[i]).toLowerCase(Locale.ROOT);
+            boolean all = true;
+            int count = 0;
+            for (String t : tokens) {
+                if (t.isEmpty()) {
+                    continue;
+                }
+                int found = 0;
+                int pos = 0;
+                while ((pos = hay.indexOf(t, pos)) >= 0) {
+                    found++;
+                    pos += t.length();
+                }
+                if (found == 0) {
+                    all = false;
+                    break;
+                }
+                count += found;
+            }
+            if (all) {
+                hits.add(i);
+                scores[i] = count;
+            }
+        }
+        Collections.sort(hits, (a, b) -> scores[b] - scores[a]);
+        if (hits.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(L.get("noResults"));
+            empty.setTextSize(15);
+            empty.setTextColor(theme.labelText);
+            empty.setPadding(px(4), px(24), px(4), px(4));
+            helpBody.addView(empty);
+        }
+        for (final int idx : hits) {
+            TextView head = new TextView(this);
+            head.setText(names[idx]);
+            head.setTextSize(16);
+            head.setTypeface(Typeface.DEFAULT_BOLD);
+            head.setTextColor(theme.accent);
+            head.setPadding(px(4), px(14), px(4), px(6));
+            head.setClickable(true);
+            head.setOnClickListener(v -> {
+                helpTab = keys[idx];
+                if (helpSearch != null) {
+                    helpSearch.setText("");
+                }
+            });
+            helpBody.addView(head);
+            String[] lines = bodies[idx].split("\n");
+            for (String line : lines) {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                String low = trimmed.toLowerCase(Locale.ROOT);
+                boolean hit = false;
+                for (String t : tokens) {
+                    if (!t.isEmpty() && low.contains(t)) {
+                        hit = true;
+                        break;
+                    }
+                }
+                if (!hit) {
+                    continue;
+                }
+                TextView row = new TextView(this);
+                row.setText(highlightHelpTokens(trimmed, tokens));
+                row.setTextSize(14);
+                row.setTextColor(theme.text);
+                row.setLineSpacing(px(2), 1f);
+                row.setPadding(px(12), px(9), px(12), px(9));
+                row.setBackground(roundBg(theme.panel, 12));
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = px(4);
+                helpBody.addView(row, rlp);
+            }
+        }
         helpScroll.scrollTo(0, 0);
     }
 
@@ -3714,6 +3965,24 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             }
         });
         return settingBox(L.get("lineNumbersPos"), group);
+    }
+
+    private View buildAppUpdateControl() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView info = new TextView(this);
+        info.setText(String.format(L.get("pypipInstalled"), currentVersionName())
+                + "\n" + L.get("updateSmartHint"));
+        info.setTextSize(13);
+        info.setTextColor(theme.labelText);
+        info.setPadding(0, 0, 0, px(6));
+        box.addView(info);
+        Button check = dialogButton(L.get("checkUpdates"), theme.accent,
+                () -> checkForUpdates(true));
+        check.setSingleLine(true);
+        box.addView(check, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return settingBox(L.get("updateSection"), box);
     }
 
     private View buildPipUpdateControl() {
@@ -4134,8 +4403,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         studio.setPadding(0, 0, 0, px(10));
         layout.addView(studio);
 
-        String versionName = "1.8";
-        long versionCode = 12;
+        String versionName = "1.9.0";
+        long versionCode = 13;
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             versionName = pi.versionName;
@@ -4162,21 +4431,6 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         LinearLayout infoButtons = new LinearLayout(this);
         infoButtons.setOrientation(LinearLayout.VERTICAL);
         infoButtons.setPadding(0, px(10), 0, 0);
-        Button updatesBtn = dialogButton(L.get("checkUpdates"), theme.accent,
-                () -> checkForUpdates(true));
-        updatesBtn.setSingleLine(true);
-        infoButtons.addView(updatesBtn, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        Button pypipUpdatesBtn = pypipVersion != null
-                ? dialogButton(L.get("checkPypipUpdates"), theme.accent,
-                        () -> checkPypipUpdates(true))
-                : dialogButton(L.get("pypipInstall"), theme.accent,
-                        this::showPypipInstallDialog);
-        pypipUpdatesBtn.setSingleLine(true);
-        LinearLayout.LayoutParams pypipLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        pypipLp.topMargin = px(4);
-        infoButtons.addView(pypipUpdatesBtn, pypipLp);
         Button licensesBtn = dialogButton(L.get("infoLicenses"), theme.accent, this::showLicenses);
         licensesBtn.setSingleLine(true);
         LinearLayout.LayoutParams licensesLp = new LinearLayout.LayoutParams(
@@ -4376,9 +4630,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private String currentVersionName() {
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-                    } catch (Exception e) {
-                return "1.8";
-            }
+        } catch (Exception e) {
+            return "1.9.0";
+        }
     }
 
     private void checkForUpdates(boolean manual) {
@@ -4394,42 +4648,49 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             toast(L.get("updateChecking"));
         }
         new Thread(() -> {
-            UpdateChecker.Result res = UpdateChecker.fetchLatest();
+            UpdateChecker.Plan plan = UpdateChecker.planUpdate(localVersion);
             runOnUiThread(() -> {
                 updateChecking = false;
-                handleUpdateResult(res, localVersion, manual);
+                handleUpdatePlan(plan, localVersion, manual);
             });
         }, "pyide-update").start();
     }
 
-    private void handleUpdateResult(UpdateChecker.Result res, String localVersion,
-                                    boolean manual) {
-        if (res.error != null) {
+    private void handleUpdatePlan(UpdateChecker.Plan plan, String localVersion,
+                                  boolean manual) {
+        if (plan.error != null) {
             if (manual) {
-                toast(L.get("updateCheckFailed") + res.error);
+                toast(L.get("updateCheckFailed") + plan.error);
             }
             return;
         }
         prefs.edit().putLong(L.KEY_UPDATE_LAST_CHECK, System.currentTimeMillis()).apply();
-        int cmp = UpdateChecker.compareVersions(res.version, localVersion);
+        if (plan.latest != null) {
+            activePlan = plan;
+            showUpdateDialog(localVersion, plan);
+            return;
+        }
+        int cmp = UpdateChecker.compareVersions(localVersion, plan.newestVersion);
         if (cmp > 0) {
-            showUpdateDialog(localVersion, res);
-        } else if (cmp == 0) {
             if (manual) {
-                toast(String.format(L.get("updateUpToDate"), localVersion));
+                toast(String.format(L.get("updateLocalNewer"), localVersion,
+                        plan.newestVersion));
             }
-        } else {
-            if (manual) {
-                toast(String.format(L.get("updateLocalNewer"), localVersion, res.version));
-            }
+        } else if (manual) {
+            toast(String.format(L.get("updateUpToDate"), localVersion));
         }
     }
 
-    private void showUpdateDialog(String localVersion, UpdateChecker.Result res) {
-        showReleaseDialog(L.get("updateAvailableTitle"), localVersion, res);
+    private void showUpdateDialog(String localVersion, UpdateChecker.Plan plan) {
+        showReleaseDialog(L.get("updateAvailableTitle"), localVersion, plan.latest, plan);
     }
 
     private void showReleaseDialog(String title, String localVersion, UpdateChecker.Result res) {
+        showReleaseDialog(title, localVersion, res, null);
+    }
+
+    private void showReleaseDialog(String title, String localVersion, UpdateChecker.Result res,
+                                   final UpdateChecker.Plan plan) {
         LinearLayout layout = dialogContent();
         layout.addView(dialogTitle(title));
         String notes = res.notes == null ? "" : res.notes.trim();
@@ -4452,18 +4713,53 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         scroll.addView(msg);
         layout.addView(scroll);
         final AlertDialog[] holder = new AlertDialog[1];
-        layout.addView(buttonsRow(
-                dialogButton(L.get("updateLater"), theme.labelText, () -> {
-                    if (holder[0] != null) {
-                        holder[0].dismiss();
-                    }
-                }),
-                dialogButton(L.get("updateInstall"), theme.accent, () -> {
-                    if (holder[0] != null) {
-                        holder[0].dismiss();
-                    }
-                    installUpdate(res);
-                })));
+        if (plan != null && plan.smartAvailable) {
+            LinearLayout column = new LinearLayout(this);
+            column.setOrientation(LinearLayout.VERTICAL);
+            column.setPadding(0, px(10), 0, 0);
+            Button smart = dialogButton(L.get("updateSmart"), theme.accent, () -> {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                startSmartUpdate(plan);
+            });
+            smart.setSingleLine(true);
+            column.addView(smart, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            Button full = dialogButton(L.get("updateFull"), theme.accent, () -> {
+                if (holder[0] != null) {
+                    holder[0].dismiss();
+                }
+                installUpdate(res);
+            });
+            full.setSingleLine(true);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            flp.topMargin = px(4);
+            column.addView(full, flp);
+            layout.addView(column);
+            layout.addView(buttonsRow(
+                    dialogButton(L.get("updateLater"), theme.labelText, () -> {
+                        if (holder[0] != null) {
+                            holder[0].dismiss();
+                        }
+                    })));
+        } else {
+            layout.addView(buttonsRow(
+                    dialogButton(L.get("updateLater"), theme.labelText, () -> {
+                        if (holder[0] != null) {
+                            holder[0].dismiss();
+                        }
+                    }),
+                    dialogButton(plan != null ? L.get("updateFull") : L.get("updateInstall"),
+                            theme.accent, () -> {
+                                if (holder[0] != null) {
+                                    holder[0].dismiss();
+                                }
+                                installUpdate(res);
+                            })));
+        }
         holder[0] = showCustomDialog(layout);
     }
 
@@ -4471,11 +4767,11 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         return Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls();
     }
 
-    private boolean ensureInstallPermission(UpdateChecker.Result res) {
+    private boolean ensureInstallPermission(Runnable retry) {
         if (canInstallPackages()) {
             return true;
         }
-        pendingUpdate = res;
+        pendingUpdateAction = retry;
         LinearLayout layout = dialogContent();
         layout.addView(dialogTitle(L.get("installPermTitle")));
         TextView msg = new TextView(this);
@@ -4491,7 +4787,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
                     if (holder[0] != null) {
                         holder[0].dismiss();
                     }
-                    pendingUpdate = null;
+                    pendingUpdateAction = null;
                 }),
                 dialogButton(L.get("installPermOpen"), theme.accent, () -> {
                     if (holder[0] != null) {
@@ -4519,7 +4815,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             }
             return;
         }
-        if (!ensureInstallPermission(res)) {
+        if (!ensureInstallPermission(() -> installUpdate(res))) {
             return;
         }
         try {
@@ -4595,9 +4891,15 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         if (res == null) {
             return;
         }
-        if (!ensureInstallPermission(res)) {
+        final long downloadId = id;
+        if (!ensureInstallPermission(() -> openDownloadedApk(downloadId, res))) {
             return;
         }
+        openDownloadedApk(id, res);
+    }
+
+    private void openDownloadedApk(long id, UpdateChecker.Result res) {
+        DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
         try {
             Uri uri = dm.getUriForDownloadedFile(id);
             if (uri == null) {
@@ -4617,13 +4919,146 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         }
     }
 
+    // ---- Smart update: apply patches one by one ----
+
+    private void startSmartUpdate(final UpdateChecker.Plan plan) {
+        if (plan == null || !plan.smartAvailable) {
+            toast(L.get("updateSmartFailed"));
+            return;
+        }
+        if (!ensureInstallPermission(() -> startSmartUpdate(plan))) {
+            return;
+        }
+        toast(L.get("updateSmartPreparing"));
+        new Thread(() -> {
+            final File dir = new File(getCacheDir(), "patch_update");
+            if (!dir.exists()) {
+                dir.mkdirs();
+            }
+            File[] old = dir.listFiles();
+            if (old != null) {
+                for (File f : old) {
+                    f.delete();
+                }
+            }
+            final File base = new File(dir, "base.apk");
+            File current = base;
+            try {
+                copyLocalFile(new File(getApplicationInfo().sourceDir), base);
+                final int total = plan.stepFrom.size();
+                for (int i = 0; i < total; i++) {
+                    final int step = i + 1;
+                    final String from = plan.stepFrom.get(i);
+                    final String to = plan.stepTo.get(i);
+                    runOnUiThread(() -> toast(String.format(L.get("updateSmartProgress"),
+                            from, to, step, total)));
+                    File patch = new File(dir, "step-" + i + ".patch");
+                    downloadToFile(plan.patchUrls.get(i), patch);
+                    File next = new File(dir, "step-" + i + ".apk");
+                    Patch.apply(current, patch, next);
+                    patch.delete();
+                    if (current != base) {
+                        current.delete();
+                    }
+                    current = next;
+                }
+                File result = new File(dir, "update-" + plan.latestVersion + ".apk");
+                if (result.exists()) {
+                    result.delete();
+                }
+                if (!current.renameTo(result)) {
+                    copyLocalFile(current, result);
+                }
+                File[] rest = dir.listFiles();
+                if (rest != null) {
+                    for (File f : rest) {
+                        if (!f.equals(result)) {
+                            f.delete();
+                        }
+                    }
+                }
+                final File finalApk = result;
+                runOnUiThread(() -> {
+                    toast(L.get("updateSmartDone"));
+                    openPatchedApk(finalApk);
+                });
+            } catch (Exception e) {
+                final String detail = e.getMessage() != null ? e.getMessage() : e.toString();
+                runOnUiThread(() -> toast(L.get("updateSmartFailed") + " " + detail));
+            }
+        }, "pyide-smart-update").start();
+    }
+
+    private void openPatchedApk(File apk) {
+        try {
+            Uri uri = ApkProvider.uriFor(this, apk.getName());
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            toast(L.get("updateSmartFailed"));
+        }
+    }
+
+    private void copyLocalFile(File src, File dst) throws IOException {
+        try (InputStream in = new FileInputStream(src);
+             OutputStream out = new FileOutputStream(dst)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
+        }
+    }
+
+    private void downloadToFile(String urlStr, File out) throws IOException {
+        URL url = new URL(urlStr);
+        for (int redirect = 0; redirect < 6; redirect++) {
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            try {
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestProperty("User-Agent", "PyIDE-Android");
+                int code = conn.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null) {
+                        throw new IOException("HTTP " + code);
+                    }
+                    url = new URL(url, loc);
+                    continue;
+                }
+                if (code != 200) {
+                    throw new IOException("HTTP " + code);
+                }
+                try (InputStream in = conn.getInputStream();
+                     OutputStream fos = new FileOutputStream(out)) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    while ((n = in.read(buf)) > 0) {
+                        fos.write(buf, 0, n);
+                    }
+                    fos.flush();
+                }
+                return;
+            } finally {
+                conn.disconnect();
+            }
+        }
+        throw new IOException("too many redirects");
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
-        if (pendingUpdate != null && canInstallPackages()) {
-            UpdateChecker.Result res = pendingUpdate;
-            pendingUpdate = null;
-            installUpdate(res);
+        if (pendingUpdateAction != null && canInstallPackages()) {
+            Runnable action = pendingUpdateAction;
+            pendingUpdateAction = null;
+            action.run();
         }
         if (settingsOverlay != null) {
             rebuildSettings();

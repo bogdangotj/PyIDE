@@ -36,6 +36,11 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <provider
+            android:name=".ApkProvider"
+            android:authorities="ru.pyide.apkprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <service
             android:name=".RunService"
             android:exported="false"

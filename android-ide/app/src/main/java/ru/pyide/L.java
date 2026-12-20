@@ -30,6 +30,7 @@ public class L {
     public static final String KEY_ENCODING = "encoding";
     public static final String KEY_SHOW_INVISIBLE = "show_invisible";
     public static final String KEY_KEEP_SCREEN_ON = "keep_screen_on";
+    public static final String KEY_ANIMATIONS = "animations";
 
     private static final Map<String, String> EN = new HashMap<>();
     private static final Map<String, String> RU = new HashMap<>();
@@ -128,6 +129,7 @@ public class L {
         EN.put("tabAppearance", "Appearance");
         EN.put("tabEditor", "Editor");
         EN.put("tabRun", "Run");
+        EN.put("tabNetwork", "Network");
         EN.put("searchSettings", "Search settings...");
         EN.put("noResults", "Nothing found");
         EN.put("autoPairs", "Auto-close brackets and quotes");
@@ -275,7 +277,18 @@ public class L {
         EN.put("pypipLocalNewer", "Installed PyPIP %1$s is newer than on GitHub (%2$s)");
         EN.put("pypipUpdateTitle", "PyPIP update");
         EN.put("pypipInstalled", "Installed: %1$s");
-        EN.put("pypipUpdateNeeded", "PyIDE 1.8 works best with PyPIP 3.0.");
+        EN.put("pypipUpdateNeeded", "PyIDE 1.9.0 works best with PyPIP 3.0.");
+        EN.put("animations", "Animations");
+        EN.put("animationsHint", "Smooth transitions and button feedback");
+        EN.put("updateSection", "PyIDE updates");
+        EN.put("updateSmart", "Smart update");
+        EN.put("updateFull", "Full update");
+        EN.put("updateSmartPreparing", "Preparing smart update...");
+        EN.put("updateSmartProgress", "Smart update: %1$s → %2$s (%3$d/%4$d)...");
+        EN.put("updateSmartFailed", "Smart update failed. Use Full update.");
+        EN.put("updateSmartDone", "Patch applied. Opening the installer...");
+        EN.put("updateSmartHint", "Smart update downloads only the changes between versions. Full update downloads the whole APK.");
+        EN.put("helpSearchHint", "Search help");
         EN.put("helpUpdates",
                 "Updates\n\n"
                 + "PyIDE checks GitHub for a new release when it starts, no more than "
@@ -283,9 +296,17 @@ public class L {
                 + "versions and the changelog for the new release, and asks whether "
                 + "to install it. Tap Install to download the APK; open the finished "
                 + "download from the notification to install it.\n\n"
-                + "In About tap Check for updates to check by hand. The app tells you "
-                + "when you have the latest version, or when your version is newer "
-                + "than the release on GitHub.\n\n"
+                + "When several new versions exist (for example 1.9.0 → 2.2.1), the "
+                + "update window has two buttons.\n\n"
+                + "Smart update downloads the patch for each next version and applies "
+                + "them in order: 1.9.0 → 2.0.0 → 2.1.0 → 2.2.1. A patch is much "
+                + "smaller than the APK. The result is checked against the hash of "
+                + "the new release. If a patch is missing or the installed APK does "
+                + "not match, use Full update.\n\n"
+                + "Full update downloads the whole APK.\n\n"
+                + "In Settings > Network tap Check for updates to check by hand. The "
+                + "app tells you when you have the latest version, or when your "
+                + "version is newer than the release on GitHub.\n\n"
                 + "When the GitHub version is not newer, no update is offered.\n");
         EN.put("helpBasics",
                 "Run a script\n\n"
@@ -329,7 +350,7 @@ public class L {
                 + "In Settings > General you can turn each menu item on or off. "
                 + "At least one item must stay on.\n\n"
                 + "The top bar is always blue. Help opens a full-screen window "
-                + "with sections.\n");
+                + "with sections and a keyword search.\n");
         EN.put("helpModes",
                 "Modes\n\n"
                 + "The left menu opens the interpreter (Python console), the terminal, "
@@ -348,24 +369,27 @@ public class L {
                 + "Terminal PyPIP commands: pypip status (state, cache, capabilities), "
                 + "pypip search <pkg> or pypip versions <pkg>, pypip resolve <pkg>, "
                 + "pypip install <pkg>..., pypip rollback <pkg>, pypip clear.\n\n"
-                + "In Settings > Run tap Check for pip updates. The same tab has "
+                + "In Settings > Network tap Check for pip updates. The same tab has "
                 + "Check PyPIP updates: it compares the installed helper with the "
                 + "latest PyPIP release on GitHub and offers to download it. If PyPIP "
                 + "is not installed, the button Install PyPIP offers PyPIP 3.0 (modern) "
                 + "or PyPIP 2.0 (old, much worse).\n");
         EN.put("helpSettings",
                 "Settings\n\n"
-                + "Tabs: General, Appearance, Editor, Run. The search field finds settings "
-                + "by name.\n\n"
+                + "Tabs: General, Appearance, Editor, Run, Network. The search field "
+                + "finds settings by name.\n\n"
                 + "General: language, toast messages, three-dot menu items.\n"
-                + "Appearance: theme and font. Themes: Dark, Light, Monokai, Dracula, "
+                + "Appearance: theme, font and animations. Animations add smooth "
+                + "transitions and button feedback; turn them off if you want. "
+                + "Themes: Dark, Light, Monokai, Dracula, "
                 + "AMOLED, Mono Industrial, Merbivore, Merbivore Soft, Idle Fingers, "
                 + "Gruvbox Dark Hard, GitHub Dark.\n"
                 + "Editor: font size, line numbers and their side, autocomplete, "
                 + "auto-pairs, automatic linter, invisible characters, file encoding "
                 + "(UTF-8, GBK, GB2312).\n"
                 + "Run: autosave before run, work in background, keep screen on while "
-                + "running, Python version archive, pip and PyPIP updates.\n\n"
+                + "running, Python version archive.\n"
+                + "Network: Check for updates (PyIDE), pip updates and PyPIP updates.\n\n"
                 + "The Python version archive is a .tar.gz file (as on python.org). "
                 + "It is unpacked and its Lib folder is used first for imports, so "
                 + "the standard library comes from the archive. The interpreter core "
@@ -496,6 +520,7 @@ public class L {
         RU.put("tabAppearance", "Вид");
         RU.put("tabEditor", "Редактор");
         RU.put("tabRun", "Запуск");
+        RU.put("tabNetwork", "Сеть");
         RU.put("searchSettings", "Поиск по настройкам...");
         RU.put("noResults", "Ничего не найдено");
         RU.put("autoPairs", "Автозакрытие скобок и кавычек");
@@ -643,7 +668,18 @@ public class L {
         RU.put("pypipLocalNewer", "Установлен PyPIP %1$s — новее, чем на GitHub (%2$s)");
         RU.put("pypipUpdateTitle", "Обновление PyPIP");
         RU.put("pypipInstalled", "Установлен: %1$s");
-        RU.put("pypipUpdateNeeded", "PyIDE 1.8 лучше всего работает с PyPIP 3.0.");
+        RU.put("pypipUpdateNeeded", "PyIDE 1.9.0 лучше всего работает с PyPIP 3.0.");
+        RU.put("animations", "Анимации");
+        RU.put("animationsHint", "Плавные переходы и отклик кнопок");
+        RU.put("updateSection", "Обновления PyIDE");
+        RU.put("updateSmart", "Умное обновление");
+        RU.put("updateFull", "Полное обновление");
+        RU.put("updateSmartPreparing", "Подготовка умного обновления...");
+        RU.put("updateSmartProgress", "Умное обновление: %1$s → %2$s (%3$d/%4$d)...");
+        RU.put("updateSmartFailed", "Не удалось применить патч. Скачайте полное обновление.");
+        RU.put("updateSmartDone", "Патч применён. Открываю установщик...");
+        RU.put("updateSmartHint", "Умное обновление скачивает только изменения между версиями. Полное обновление скачивает весь APK.");
+        RU.put("helpSearchHint", "Поиск по справке");
         RU.put("helpUpdates",
                 "Обновления\n\n"
                 + "При запуске PyIDE проверяет на GitHub новый релиз, не чаще одного "
@@ -651,7 +687,14 @@ public class L {
                 + "версии и список изменений нового релиза и спрашивает, устанавливать "
                 + "ли его. Нажмите Установить — APK скачается, а открыть его для "
                 + "установки можно из уведомления.\n\n"
-                + "В разделе О программе нажмите Проверить обновления, чтобы проверить "
+                + "Если новых версий несколько (например 1.9.0 → 2.2.1), в окне "
+                + "обновления две кнопки.\n\n"
+                + "Умное обновление скачает патч для каждой следующей версии и применит "
+                + "их по порядку: 1.9.0 → 2.0.0 → 2.1.0 → 2.2.1. Патч намного меньше "
+                + "APK. Результат сверяется с хешем нового релиза. Если патча нет или "
+                + "установленный APK не совпадает, используйте Полное обновление.\n\n"
+                + "Полное обновление скачивает весь APK.\n\n"
+                + "В Настройки > Сеть нажмите Проверить обновления, чтобы проверить "
                 + "вручную. Приложение скажет, если у вас последняя версия или если "
                 + "ваша версия новее релиза на GitHub.\n\n"
                 + "Если версия на GitHub не новее, обновление не предлагается.\n");
@@ -699,8 +742,8 @@ public class L {
                 + "Очистить вывод и Вернуться к выводу.\n\n"
                 + "В Настройки > Главное можно включать и выключать каждый пункт меню. "
                 + "Хотя бы один пункт должен остаться включённым.\n\n"
-                + "Верхняя панель всегда синяя. Справка открывается на весь экран "
-                + "и разделена на разделы.\n");
+                + "Верхняя панель всегда синяя. Справка открывается на весь экран, "
+                + "разделена на разделы и ищет по ключевым словам.\n");
         RU.put("helpModes",
                 "Режимы\n\n"
                 + "В левом меню есть интерпретатор (консоль Python), терминал, "
@@ -720,24 +763,26 @@ public class L {
                 + "pypip search <пакет> или pypip versions <пакет>, pypip resolve "
                 + "<пакет>, pypip install <пакет>..., pypip rollback <пакет>, "
                 + "pypip clear.\n\n"
-                + "В Настройки > Запуск нажмите Проверить обновления pip. Там же "
+                + "В Настройки > Сеть нажмите Проверить обновления pip. Там же "
                 + "есть Проверить обновления PyPIP: приложение сравнит установленный "
                 + "помощник с последним релизом PyPIP на GitHub и предложит скачать "
                 + "новый. Если PyPIP не установлен, кнопка Установить PyPIP предложит "
                 + "PyPIP 3.0 (современную) или PyPIP 2.0 (старую, намного хуже).\n");
         RU.put("helpSettings",
                 "Настройки\n\n"
-                + "Вкладки: Главное, Вид, Редактор, Запуск. Поиск находит настройки "
-                + "по названию.\n\n"
+                + "Вкладки: Главное, Вид, Редактор, Запуск, Сеть. Поиск находит "
+                + "настройки по названию.\n\n"
                 + "Главное: язык, всплывающие сообщения, пункты меню трёх точек.\n"
-                + "Вид: тема и шрифт. Темы: Тёмная, Светлая, Monokai, Dracula, AMOLED, "
+                + "Вид: тема, шрифт и анимации. Анимации добавляют плавные переходы "
+                + "и отклик кнопок; их можно выключить. Темы: Тёмная, Светлая, Monokai, Dracula, AMOLED, "
                 + "Mono Industrial, Merbivore, Merbivore Soft, Idle Fingers, "
                 + "Gruvbox Dark Hard, GitHub Dark.\n"
                 + "Редактор: размер шрифта, номера строк и их сторона, автодополнение, "
                 + "автозакрытие скобок, автоматический линтер, невидимые символы, "
                 + "кодировка файлов (UTF-8, GBK, GB2312).\n"
                 + "Запуск: автосохранение перед запуском, работа в фоне, «не выключать "
-                + "экран во время выполнения», архив версии Python, обновления pip и PyPIP.\n\n"
+                + "экран во время выполнения», архив версии Python.\n"
+                + "Сеть: Проверить обновления PyIDE, обновления pip и PyPIP.\n\n"
                 + "Архив версии Python — файл .tar.gz (как на сайте python.org). "
                 + "Он распаковывается, его папка Lib ставится первой в путь импорта, "
                 + "поэтому стандартная библиотека берётся из архива. Ядро "
