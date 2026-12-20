@@ -106,7 +106,9 @@ python pyide_desktop.py          # или: python -m pyide
 
 ```bash
 python -m pip install pyinstaller
-pyinstaller --noconfirm --onefile --windowed --name PyIDE --paths . --collect-data pyide pyide_desktop.py
+python -m pip install pyinstaller
+pyinstaller --noconfirm --onefile --windowed --name PyIDE --paths . --add-data "pyide/fonts;pyide/fonts" pyide_desktop.py
+# Linux/macOS: замените ; на : в --add-data
 ```
 
 Готовые сборки собирает GitHub Actions (`.github/workflows/desktop.yml`) при пуше в ветку `desktop` и по тегам `desktop-v*`: артефакты `PyIDE-Desktop-Windows` (`PyIDE.exe`) и `PyIDE-Desktop-Linux` (`PyIDE`). Для тега `desktop-v*` workflow также создаёт релиз GitHub с файлами `PyIDE-Desktop-Windows.exe` и `PyIDE-Desktop-Linux`. Тесты: `python test_pyide.py` (на Linux без экрана: `xvfb-run -a python test_pyide.py`).
