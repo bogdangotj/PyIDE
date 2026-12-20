@@ -26,6 +26,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -141,6 +142,11 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private static final int REQ_FONT = 1004;
     private static final int REQ_PYVER = 1005;
     private static final int REQ_NOTIF = 1006;
+    private static final int REQ_PERM_CAMERA = 1007;
+    private static final int REQ_PERM_BLUETOOTH = 1008;
+    private static final int REQ_PERM_PHOTOS = 1009;
+    private static final int REQ_PERM_AUDIO = 1010;
+    private static final int REQ_PERM_STORAGE = 1011;
 
     private static final String[] MENU_ITEM_KEYS = {"newFile", "save", "saveAs",
             "undo", "redo", "gotoLine", "findReplace", "formatCode", "compilePyc",
@@ -236,6 +242,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
     private boolean replStarted = false;
 
     private TextView lintStatus;
+    private LinearLayout statusRow;
+    private TextView cursorStatus;
     private final Handler lintHandler = new Handler(Looper.getMainLooper());
     private final Runnable lintTask = this::runLintNow;
     private int lintGeneration = 0;
@@ -391,6 +399,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         sectionRun = findViewById(R.id.sectionRun);
         fastScroller = findViewById(R.id.fastScroller);
         lintStatus = findViewById(R.id.lintStatus);
+        statusRow = findViewById(R.id.statusRow);
+        cursorStatus = findViewById(R.id.cursorStatus);
+        updateCursorStatus();
         lintStatus.setOnClickListener(v -> {
             if (lintResult != null && !lintResult.isEmpty()) {
                 showLintResult(lintResult);
@@ -711,6 +722,22 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         if (requestCode == REQ_NOTIF && grantResults.length > 0
                 && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
             toast(L.get("notifDenied"));
+        }
+        if (requestCode == REQ_PERM_CAMERA || requestCode == REQ_PERM_BLUETOOTH
+                || requestCode == REQ_PERM_PHOTOS || requestCode == REQ_PERM_AUDIO
+                || requestCode == REQ_PERM_STORAGE) {
+            boolean denied = false;
+            for (int result : grantResults) {
+                if (result != PackageManager.PERMISSION_GRANTED) {
+                    denied = true;
+                }
+            }
+            if (denied) {
+                toast(L.get("permDenied"));
+            }
+            if (settingsOverlay != null) {
+                rebuildSettings();
+            }
         }
     }
 
@@ -1435,6 +1462,22 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         String name = currentName != null ? currentName
                 : (currentFile != null ? currentFile.getName() : L.get("untitled"));
         drawerFile.setText(name);
+        updateCursorStatus();
+    }
+
+    private void updateCursorStatus() {
+        if (cursorStatus == null) {
+            return;
+        }
+        int offset = Math.max(0, code.getSelectionStart());
+        int line = 1;
+        int col = 1;
+        if (code.getLayout() != null) {
+            int lineIndex = code.getLayout().getLineForOffset(offset);
+            line = lineIndex + 1;
+            col = offset - code.getLayout().getLineStart(lineIndex) + 1;
+        }
+        cursorStatus.setText(String.format(L.get("cursorPos"), line, col));
     }
 
     private void tintIcon(ImageButton button, int color) {
@@ -1465,8 +1508,13 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         output.setTextColor(theme.outputText);
         tabScroll.setBackgroundColor(theme.panel);
         updateTabStrip();
-        lintStatus.setBackgroundColor(theme.panel);
+        if (statusRow != null) {
+            statusRow.setBackgroundColor(theme.panel);
+        }
         lintStatus.setTextColor(theme.labelText);
+        if (cursorStatus != null) {
+            cursorStatus.setTextColor(theme.labelText);
+        }
 
         inputBar.setBackgroundColor(theme.toolbar);
         quickBar.setBackgroundColor(theme.panel);
@@ -2619,11 +2667,13 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         settingsTabsScroll.setVisibility(searching ? View.GONE : View.VISIBLE);
 
         settingsTabsRow.removeAllViews();
-        String[] tabKeys = {"general", "appearance", "editor", "run", "network"};
+        String[] tabKeys = {"general", "appearance", "editor", "run", "permissions", "network"};
         String[] tabNames = {L.get("tabGeneral"), L.get("tabAppearance"),
-                L.get("tabEditor"), L.get("tabRun"), L.get("tabNetwork")};
+                L.get("tabEditor"), L.get("tabRun"), L.get("tabPermissions"),
+                L.get("tabNetwork")};
         int[] tabIcons = {R.drawable.ic_settings, R.drawable.ic_font,
-                R.drawable.ic_python, R.drawable.ic_terminal, R.drawable.ic_network};
+                R.drawable.ic_python, R.drawable.ic_terminal, R.drawable.ic_device,
+                R.drawable.ic_network};
         for (int i = 0; i < tabKeys.length; i++) {
             final String key = tabKeys[i];
             boolean selected = key.equals(settingsTab);
@@ -2716,6 +2766,9 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         all.add(new SettingSpec("run", L.get("tabRun"), L.get("pyArchive"),
                 "python version archive архив версии python tar.gz",
                 buildPyArchiveControl()));
+        all.add(new SettingSpec("permissions", L.get("tabPermissions"), L.get("permCamera"),
+                "permissions разрешения доступ камера фото видео музыка аудио bluetooth блютуз файлы all files camera photos audio",
+                buildPermissionsControl()));
         all.add(new SettingSpec("network", L.get("tabNetwork"), L.get("updateSection"),
                 "pyide update updates github обновление обновления проверить скачать patch патч",
                 buildAppUpdateControl()));
@@ -3653,14 +3706,15 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             return;
         }
         String[] keys = {"basics", "files", "editor", "menu", "modes", "pip",
-                "settings", "background", "updates"};
+                "settings", "background", "updates", "desktop"};
         String[] names = {L.get("helpSecBasics"), L.get("helpSecFiles"),
                 L.get("helpSecEditor"), L.get("helpSecMenu"), L.get("helpSecModes"),
                 L.get("helpSecPip"), L.get("helpSecSettings"), L.get("helpSecBackground"),
-                L.get("helpSecUpdates")};
+                L.get("helpSecUpdates"), L.get("helpSecDesktop")};
         String[] bodies = {L.get("helpBasics"), L.get("helpFiles"), L.get("helpEditor"),
                 L.get("helpMenu"), L.get("helpModes"), L.get("helpPip"),
-                L.get("helpSettings"), L.get("helpBackground"), L.get("helpUpdates")};
+                L.get("helpSettings"), L.get("helpBackground"), L.get("helpUpdates"),
+                L.get("helpDesktop")};
         String query = helpQuery == null ? "" : helpQuery.trim().toLowerCase(Locale.ROOT);
         boolean searching = !query.isEmpty();
         helpTabsScroll.setVisibility(searching ? View.GONE : View.VISIBLE);
@@ -3805,9 +3859,16 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
 
     private void updateLintVisibility() {
         boolean editorVisible = mode == MODE_CODE && !showOutput;
-        boolean show = editorVisible && !isPyc && !isPlainFile()
+        boolean showRow = editorVisible && !isPyc;
+        boolean showLint = showRow && !isPlainFile()
                 && prefs.getBoolean(L.KEY_LINT_AUTO, true);
-        lintStatus.setVisibility(show ? View.VISIBLE : View.GONE);
+        if (statusRow != null) {
+            statusRow.setVisibility(showRow ? View.VISIBLE : View.GONE);
+        }
+        lintStatus.setVisibility(showLint ? View.VISIBLE : View.GONE);
+        if (showRow) {
+            updateCursorStatus();
+        }
     }
 
     private void runLintNow() {
@@ -3965,6 +4026,135 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
             }
         });
         return settingBox(L.get("lineNumbersPos"), group);
+    }
+
+    private boolean permGranted(String permission) {
+        return Build.VERSION.SDK_INT < 23
+                || checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean allFilesGranted() {
+        return Build.VERSION.SDK_INT < 30 || Environment.isExternalStorageManager();
+    }
+
+    private boolean bluetoothGranted() {
+        if (Build.VERSION.SDK_INT >= 31) {
+            return permGranted(Manifest.permission.BLUETOOTH_CONNECT)
+                    && permGranted(Manifest.permission.BLUETOOTH_SCAN);
+        }
+        return permGranted(Manifest.permission.BLUETOOTH);
+    }
+
+    private boolean photosGranted() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return permGranted(Manifest.permission.READ_MEDIA_IMAGES)
+                    && permGranted(Manifest.permission.READ_MEDIA_VIDEO);
+        }
+        return permGranted(Manifest.permission.READ_EXTERNAL_STORAGE);
+    }
+
+    private boolean audioGranted() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            return permGranted(Manifest.permission.READ_MEDIA_AUDIO);
+        }
+        return permGranted(Manifest.permission.READ_EXTERNAL_STORAGE);
+    }
+
+    private View permissionRow(String title, boolean granted, Runnable action) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, px(4), 0, px(4));
+        LinearLayout texts = new LinearLayout(this);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView name = new TextView(this);
+        name.setText(title);
+        name.setTextSize(15);
+        name.setTextColor(theme.text);
+        texts.addView(name);
+        TextView status = new TextView(this);
+        status.setText(granted ? L.get("permGranted") : L.get("permNotGranted"));
+        status.setTextSize(12);
+        status.setTextColor(granted ? theme.accent : theme.labelText);
+        texts.addView(status);
+        row.addView(texts, new LinearLayout.LayoutParams(0,
+                ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (!granted) {
+            Button button = dialogButton(L.get("permGrant"), theme.accent, action);
+            button.setSingleLine(true);
+            row.addView(button, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return row;
+    }
+
+    private View buildPermissionsControl() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        TextView hint = new TextView(this);
+        hint.setText(L.get("permHint"));
+        hint.setTextSize(13);
+        hint.setTextColor(theme.labelText);
+        hint.setPadding(0, 0, 0, px(8));
+        box.addView(hint);
+
+        box.addView(permissionRow(L.get("permAllFiles"), allFilesGranted(), () -> {
+            if (Build.VERSION.SDK_INT >= 30) {
+                try {
+                    Intent intent = new Intent(
+                            Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+                    intent.setData(Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(
+                                Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                    } catch (Exception e2) {
+                        toast(L.get("permOpenFailed"));
+                    }
+                }
+            } else {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_EXTERNAL_STORAGE,
+                        Manifest.permission.WRITE_EXTERNAL_STORAGE
+                }, REQ_PERM_STORAGE);
+            }
+        }));
+        box.addView(permissionRow(L.get("permCamera"),
+                permGranted(Manifest.permission.CAMERA), () -> requestPermissions(
+                        new String[]{Manifest.permission.CAMERA}, REQ_PERM_CAMERA)));
+        box.addView(permissionRow(L.get("permBluetooth"), bluetoothGranted(), () -> {
+            if (Build.VERSION.SDK_INT >= 31) {
+                requestPermissions(new String[]{
+                        Manifest.permission.BLUETOOTH_CONNECT,
+                        Manifest.permission.BLUETOOTH_SCAN
+                }, REQ_PERM_BLUETOOTH);
+            }
+        }));
+        box.addView(permissionRow(L.get("permPhotos"), photosGranted(), () -> {
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_MEDIA_IMAGES,
+                        Manifest.permission.READ_MEDIA_VIDEO
+                }, REQ_PERM_PHOTOS);
+            } else {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_EXTERNAL_STORAGE
+                }, REQ_PERM_PHOTOS);
+            }
+        }));
+        box.addView(permissionRow(L.get("permAudio"), audioGranted(), () -> {
+            if (Build.VERSION.SDK_INT >= 33) {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_MEDIA_AUDIO
+                }, REQ_PERM_AUDIO);
+            } else {
+                requestPermissions(new String[]{
+                        Manifest.permission.READ_EXTERNAL_STORAGE
+                }, REQ_PERM_AUDIO);
+            }
+        }));
+        return settingBox(L.get("permOptional"), box);
     }
 
     private View buildAppUpdateControl() {
@@ -4403,8 +4593,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         studio.setPadding(0, 0, 0, px(10));
         layout.addView(studio);
 
-        String versionName = "1.9.0";
-        long versionCode = 13;
+        String versionName = "2.0.0";
+        long versionCode = 14;
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             versionName = pi.versionName;
@@ -4631,7 +4821,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "1.9.0";
+            return "2.0.0";
         }
     }
 

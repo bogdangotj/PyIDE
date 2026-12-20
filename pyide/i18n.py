@@ -79,7 +79,7 @@ EN = {
     "deleteFailed": "Cannot delete: {err}",
     "compiledPyc": "Compiled: {path}",
     "compileFailed": "Compile failed: {err}",
-    "lineCol": "Line {line}, Col {col}",
+    "lineCol": "Line: {line}  Column: {col}",
     "lintOk": "Lint: no issues",
     "lintIssues": "Lint: {n}",
     "lintFirst": "Lint: {msg}",
@@ -91,8 +91,8 @@ EN = {
     "termWelcome": "PyIDE terminal. Type 'help' for commands.\n",
     "termHint": "Command (help, pip, python, ls, cd...)",
     "termHelp": ("Commands: help, ls, cd, cat, mkdir, rm [-r], touch, echo, "
-                 "clear, python, pip. Other commands run as system commands. "
-                 "Up/Down arrows show history."),
+                 "clear, python, pip. Other commands run in PowerShell on Windows "
+                 "and in the system shell on Linux. Up/Down arrows show history."),
     "termPypip": "PyPIP is not used on desktop. Use pip.",
     "termNoDir": "Not a directory: {path}",
     "termEmptyDir": "(empty)",
@@ -123,6 +123,42 @@ EN = {
     "secAppearance": "Appearance",
     "secEditor": "Editor",
     "secRun": "Run",
+    "secUpdates": "Updates",
+    "checkUpdates": "Check for updates",
+    "updateChecking": "Checking for updates...",
+    "updateAvailableTitle": "Update available",
+    "updateVersionLine": "Your version: {local}\nOn GitHub: {remote}",
+    "updateChangelog": "What's new:",
+    "updateInstall": "Install",
+    "updateLater": "Later",
+    "updateUpToDate": "You have the latest version ({version})",
+    "updateLocalNewer": "Your version {local} is newer than on GitHub ({remote})",
+    "updateCheckFailed": "Cannot check for updates: {err}",
+    "updateNoRelease": "No PyIDE Desktop release on GitHub yet",
+    "updateBodyEmpty": "No changelog for this release.",
+    "updateDownloading": "Downloading update...",
+    "updateDownloadFailed": "Download failed: {err}",
+    "updateInstalled": "Update downloaded. PyIDE restarts now.",
+    "updateManual": (
+        "The update was saved to:\n{path}\n\n"
+        "PyIDE cannot replace itself here (it runs from source or has no "
+        "write access). Install the file by hand."),
+    "updateRestartFailed": (
+        "The update was saved to:\n{path}\n\nRestart PyIDE by hand."),
+    "fontSystem": "System monospace",
+    "fontJetBrains": "JetBrains Mono",
+    "fontSourceCode": "Source Code Pro",
+    "fontJetBrainsNerd": "JetBrains Mono Nerd",
+    "fontHaskligNerd": "Hasklig Nerd",
+    "fontCascadia": "Cascadia Code",
+    "fontFira": "Fira Code",
+    "fontIbmPlex": "IBM Plex Mono",
+    "fontUbuntuMono": "Ubuntu Mono",
+    "fontRobotoMono": "Roboto Mono",
+    "fontMonocraft": "Monocraft",
+    "fontCustom": "Custom TTF / OTF...",
+    "fontCustomTitle": "Choose a TTF or OTF font file",
+    "fontCustomFailed": "Cannot load the font",
     "language": "Language",
     "langAuto": "Auto (system)",
     "langEn": "English",
@@ -222,7 +258,8 @@ EN = {
         "Terminal and console\n\n"
         "The Terminal panel is a command line. Built-in commands: help, ls, "
         "cd, cat, mkdir, rm, touch, echo, clear, python, pip. Other commands "
-        "run as normal system commands (for example git status).\n\n"
+        "run in PowerShell on Windows (for example git status) and in the "
+        "system shell on Linux.\n\n"
         "The Python panel is a Python console: code runs line by line in one "
         "namespace and the result prints at once. exit() closes it.\n\n"
         "The Output panel shows the result of the run script; the Input field "
@@ -243,11 +280,17 @@ EN = {
         "General: interface language (applies after restart).\n"
         "Appearance: theme, font, font size (8-36). Themes: Dark, Light, "
         "Monokai, Dracula, AMOLED, Mono Industrial, Merbivore, Merbivore "
-        "Soft, Idle Fingers, Gruvbox Dark Hard, GitHub Dark.\n"
+        "Soft, Idle Fingers, Gruvbox Dark Hard, GitHub Dark. Fonts are the "
+        "same as on Android: System monospace, JetBrains Mono, Source Code "
+        "Pro, JetBrains Mono Nerd, Hasklig Nerd, Cascadia Code, Fira Code, "
+        "IBM Plex Mono, Ubuntu Mono, Roboto Mono, Monocraft and your own "
+        "TTF / OTF file. Font names in the list are shown in their fonts.\n"
         "Editor: line numbers and their side, autocomplete, auto-pairs, "
         "automatic linter, invisible characters, encoding for opening files "
         "(UTF-8, GBK, GB2312).\n"
-        "Run: autosave before run.\n\n"
+        "Run: autosave before run.\n"
+        "Updates: Check for updates downloads the new PyIDE Desktop from "
+        "GitHub Releases and restarts the app.\n\n"
         "Settings are saved to %APPDATA%\\PyIDE\\settings.json on Windows "
         "and to ~/.config/PyIDE/settings.json on Linux."),
     "helpDesktop": (
@@ -257,9 +300,11 @@ EN = {
         "computer.\n\n"
         "What is reworked or removed compared to the Android version:\n"
         "- PyPIP is removed: on a computer pip installs packages itself.\n"
-        "- APK install, smart update and in-app update checks are removed: "
-        "download a new PyIDE Desktop from Releases or build the desktop "
-        "branch.\n"
+        "- APK install and smart update are removed. The app checks GitHub "
+        "Releases (tags desktop-v...) with the Check for updates button in "
+        "Settings and downloads the new version.\n"
+        "- On Windows the terminal runs the built-in PowerShell.\n"
+        "- The same fonts as on Android are included.\n"
         "- Trash is removed: a file is deleted permanently after a "
         "confirmation.\n"
         "- Background run with a notification and Keep screen on are not "
@@ -354,7 +399,7 @@ RU = {
     "deleteFailed": "Не удалось удалить: {err}",
     "compiledPyc": "Скомпилировано: {path}",
     "compileFailed": "Ошибка компиляции: {err}",
-    "lineCol": "Стр. {line}, стлб. {col}",
+    "lineCol": "Строка: {line}  Символ: {col}",
     "lintOk": "Линтер: ошибок нет",
     "lintIssues": "Линтер: {n}",
     "lintFirst": "Линтер: {msg}",
@@ -366,8 +411,9 @@ RU = {
     "termWelcome": "Терминал PyIDE. Введите 'help' для списка команд.\n",
     "termHint": "Команда (help, pip, python, ls, cd...)",
     "termHelp": ("Команды: help, ls, cd, cat, mkdir, rm [-r], touch, echo, "
-                 "clear, python, pip. Другие команды запускаются как системные. "
-                 "Стрелки вверх/вниз — история."),
+                 "clear, python, pip. Другие команды выполняются в PowerShell "
+                 "в Windows и в системной оболочке на Linux. Стрелки вверх/вниз "
+                 "— история."),
     "termPypip": "PyPIP на ПК не нужен. Используйте pip.",
     "termNoDir": "Не папка: {path}",
     "termEmptyDir": "(пусто)",
@@ -398,6 +444,42 @@ RU = {
     "secAppearance": "Вид",
     "secEditor": "Редактор",
     "secRun": "Запуск",
+    "secUpdates": "Обновления",
+    "checkUpdates": "Проверить обновления",
+    "updateChecking": "Проверка обновлений...",
+    "updateAvailableTitle": "Доступно обновление",
+    "updateVersionLine": "Ваша версия: {local}\nНа GitHub: {remote}",
+    "updateChangelog": "Что нового:",
+    "updateInstall": "Установить",
+    "updateLater": "Позже",
+    "updateUpToDate": "У вас последняя версия ({version})",
+    "updateLocalNewer": "Ваша версия {local} новее, чем на GitHub ({remote})",
+    "updateCheckFailed": "Не удалось проверить обновления: {err}",
+    "updateNoRelease": "На GitHub пока нет релиза PyIDE Desktop",
+    "updateBodyEmpty": "Для этого релиза нет списка изменений.",
+    "updateDownloading": "Загрузка обновления...",
+    "updateDownloadFailed": "Ошибка загрузки: {err}",
+    "updateInstalled": "Обновление скачано. PyIDE сейчас перезапустится.",
+    "updateManual": (
+        "Обновление сохранено в:\n{path}\n\n"
+        "PyIDE не может заменить себя сам (запущен из исходников или нет "
+        "доступа на запись). Установите файл вручную."),
+    "updateRestartFailed": (
+        "Обновление сохранено в:\n{path}\n\nПерезапустите PyIDE вручную."),
+    "fontSystem": "Системный моноширинный",
+    "fontJetBrains": "JetBrains Mono",
+    "fontSourceCode": "Source Code Pro",
+    "fontJetBrainsNerd": "JetBrains Mono Nerd",
+    "fontHaskligNerd": "Hasklig Nerd",
+    "fontCascadia": "Cascadia Code",
+    "fontFira": "Fira Code",
+    "fontIbmPlex": "IBM Plex Mono",
+    "fontUbuntuMono": "Ubuntu Mono",
+    "fontRobotoMono": "Roboto Mono",
+    "fontMonocraft": "Monocraft",
+    "fontCustom": "Свой TTF / OTF...",
+    "fontCustomTitle": "Выберите файл шрифта TTF или OTF",
+    "fontCustomFailed": "Не удалось загрузить шрифт",
     "language": "Язык",
     "langAuto": "Авто (по системе)",
     "langEn": "English",
@@ -499,7 +581,8 @@ RU = {
         "Терминал и консоль\n\n"
         "Панель «Терминал» — командная строка. Встроенные команды: help, ls, "
         "cd, cat, mkdir, rm, touch, echo, clear, python, pip. Остальные "
-        "команды запускаются как обычные системные (например git status).\n\n"
+        "команды выполняются в PowerShell в Windows (например git status) и "
+        "в системной оболочке на Linux.\n\n"
         "Панель «Python» — консоль Python: код выполняется построчно в одном "
         "пространстве имён, результат печатается сразу. exit() закрывает её.\n\n"
         "Панель «Вывод» показывает результат запущенного скрипта; поле "
@@ -520,11 +603,17 @@ RU = {
         "Главное: язык интерфейса (применится после перезапуска).\n"
         "Вид: тема, шрифт, размер шрифта (8–36). Темы: Dark, Light, Monokai, "
         "Dracula, AMOLED, Mono Industrial, Merbivore, Merbivore Soft, Idle "
-        "Fingers, Gruvbox Dark Hard, GitHub Dark.\n"
+        "Fingers, Gruvbox Dark Hard, GitHub Dark. Шрифты те же, что в Android: "
+        "Системный моноширинный, JetBrains Mono, Source Code Pro, JetBrains "
+        "Mono Nerd, Hasklig Nerd, Cascadia Code, Fira Code, IBM Plex Mono, "
+        "Ubuntu Mono, Roboto Mono, Monocraft и свой файл TTF / OTF. Названия "
+        "шрифтов в списке показаны этими шрифтами.\n"
         "Редактор: номера строк и их сторона, автодополнение, автозакрытие "
         "скобок, автоматический линтер, невидимые символы, кодировка открытия "
         "файлов (UTF-8, GBK, GB2312).\n"
-        "Запуск: автосохранение перед запуском.\n\n"
+        "Запуск: автосохранение перед запуском.\n"
+        "Обновления: «Проверить обновления» скачивает новый PyIDE Desktop из "
+        "GitHub Releases и перезапускает приложение.\n\n"
         "Настройки сохраняются в %APPDATA%\\PyIDE\\settings.json на Windows и "
         "в ~/.config/PyIDE/settings.json на Linux."),
     "helpDesktop": (
@@ -533,9 +622,11 @@ RU = {
         "версия Python, пакеты и pip — те, что установлены на компьютере.\n\n"
         "Что переделано или убрано по сравнению с Android-версией:\n"
         "— PyPIP удалён: на ПК pip ставит пакеты сам.\n"
-        "— Установка APK, умное обновление и проверка обновлений в приложении "
-        "убраны: новую версию PyIDE Desktop скачивают из раздела Releases или "
-        "собирают из ветки desktop.\n"
+        "— Установка APK и умное обновление убраны. Приложение проверяет "
+        "GitHub Releases (теги desktop-v...) кнопкой «Проверить обновления» "
+        "в настройках и скачивает новую версию.\n"
+        "— В Windows терминал работает через встроенный PowerShell.\n"
+        "— Включены те же шрифты, что в Android-версии.\n"
         "— Корзина убрана: файл удаляется навсегда после подтверждения.\n"
         "— Работа в фоне с уведомлением и «не выключать экран» не нужны: "
         "скрипт работает, пока открыто окно PyIDE.\n"

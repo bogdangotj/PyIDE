@@ -253,6 +253,36 @@ public class L {
         EN.put("helpSecSettings", "Settings");
         EN.put("helpSecBackground", "Background");
         EN.put("helpSecUpdates", "Updates");
+        EN.put("helpSecDesktop", "PC version");
+        EN.put("cursorPos", "Line: %1$d  Column: %2$d");
+        EN.put("tabPermissions", "Permissions");
+        EN.put("permOptional", "Optional permissions");
+        EN.put("permHint", "PyIDE asks for these permissions only here, when a project needs them. For example, a project can take a photo, use Bluetooth or read files in shared storage.");
+        EN.put("permAllFiles", "All files access");
+        EN.put("permCamera", "Camera");
+        EN.put("permBluetooth", "Bluetooth");
+        EN.put("permPhotos", "Photos and video");
+        EN.put("permAudio", "Music and audio");
+        EN.put("permGrant", "Allow");
+        EN.put("permGranted", "Granted");
+        EN.put("permNotGranted", "Not granted");
+        EN.put("permDenied", "Permission not granted");
+        EN.put("permOpenFailed", "Cannot open the settings page");
+        EN.put("helpDesktop",
+                "PyIDE Desktop\n\n"
+                + "PyIDE is also available for Windows and Linux computers: PyIDE "
+                + "Desktop. It has the same editor, themes, fonts, linter and "
+                + "tabs; on Windows the terminal runs the built-in PowerShell, "
+                + "and scripts use the system Python and pip. It has an update "
+                + "button (Settings and About), like the Android app.\n\n"
+                + "Download PyIDE Desktop from GitHub Releases: "
+                + "https://github.com/bogdangotj/PyIDE/releases (releases with the "
+                + "desktop-v tag; files PyIDE-Desktop-Windows.exe and "
+                + "PyIDE-Desktop-Linux).\n\n"
+                + "Permissions: the Permissions tab in Settings has optional "
+                + "permissions for projects: all files access, camera, Bluetooth, "
+                + "photos and video, music and audio. PyIDE asks for them only "
+                + "when you tap Allow.\n");
         EN.put("undo", "Undo");
         EN.put("redo", "Redo");
         EN.put("checkUpdates", "Check for updates");
@@ -277,7 +307,7 @@ public class L {
         EN.put("pypipLocalNewer", "Installed PyPIP %1$s is newer than on GitHub (%2$s)");
         EN.put("pypipUpdateTitle", "PyPIP update");
         EN.put("pypipInstalled", "Installed: %1$s");
-        EN.put("pypipUpdateNeeded", "PyIDE 1.9.0 works best with PyPIP 3.0.");
+        EN.put("pypipUpdateNeeded", "PyIDE 2.0.0 works best with PyPIP 3.0.");
         EN.put("animations", "Animations");
         EN.put("animationsHint", "Smooth transitions and button feedback");
         EN.put("updateSection", "PyIDE updates");
@@ -376,8 +406,8 @@ public class L {
                 + "or PyPIP 2.0 (old, much worse).\n");
         EN.put("helpSettings",
                 "Settings\n\n"
-                + "Tabs: General, Appearance, Editor, Run, Network. The search field "
-                + "finds settings by name.\n\n"
+                + "Tabs: General, Appearance, Editor, Run, Permissions, Network. The "
+                + "search field finds settings by name.\n\n"
                 + "General: language, toast messages, three-dot menu items.\n"
                 + "Appearance: theme, font and animations. Animations add smooth "
                 + "transitions and button feedback; turn them off if you want. "
@@ -389,6 +419,8 @@ public class L {
                 + "(UTF-8, GBK, GB2312).\n"
                 + "Run: autosave before run, work in background, keep screen on while "
                 + "running, Python version archive.\n"
+                + "Permissions: optional permissions for projects (all files "
+                + "access, camera, Bluetooth, photos and video, music and audio).\n"
                 + "Network: Check for updates (PyIDE), pip updates and PyPIP updates.\n\n"
                 + "The Python version archive is a .tar.gz file (as on python.org). "
                 + "It is unpacked and its Lib folder is used first for imports, so "
@@ -644,6 +676,35 @@ public class L {
         RU.put("helpSecSettings", "Настройки");
         RU.put("helpSecBackground", "Фон");
         RU.put("helpSecUpdates", "Обновления");
+        RU.put("helpSecDesktop", "Версия для ПК");
+        RU.put("cursorPos", "Строка: %1$d  Символ: %2$d");
+        RU.put("tabPermissions", "Разрешения");
+        RU.put("permOptional", "Необязательные разрешения");
+        RU.put("permHint", "PyIDE запрашивает эти разрешения только здесь, когда они нужны проекту. Например, чтобы проект мог сделать фото, использовать Bluetooth или читать файлы в общем хранилище.");
+        RU.put("permAllFiles", "Доступ ко всем файлам");
+        RU.put("permCamera", "Камера");
+        RU.put("permBluetooth", "Bluetooth");
+        RU.put("permPhotos", "Фото и видео");
+        RU.put("permAudio", "Музыка и аудио");
+        RU.put("permGrant", "Разрешить");
+        RU.put("permGranted", "Разрешено");
+        RU.put("permNotGranted", "Не разрешено");
+        RU.put("permDenied", "Разрешение не выдано");
+        RU.put("permOpenFailed", "Не удалось открыть настройки");
+        RU.put("helpDesktop",
+                "PyIDE Desktop\n\n"
+                + "PyIDE есть и для компьютеров на Windows и Linux — PyIDE Desktop. "
+                + "Там тот же редактор, темы, шрифты, линтер и вкладки; в Windows "
+                + "терминал работает через встроенный PowerShell, а скрипты " + "запускаются системным Python и pip. Есть кнопка обновления "
+                + "(в настройках и в окне «О программе»), как в Android-версии.\n\n"
+                + "Скачать PyIDE Desktop можно в GitHub Releases: "
+                + "https://github.com/bogdangotj/PyIDE/releases (релизы с тегом "
+                + "desktop-v; файлы PyIDE-Desktop-Windows.exe и "
+                + "PyIDE-Desktop-Linux).\n\n"
+                + "Разрешения: вкладка «Разрешения» в настройках содержит "
+                + "необязательные разрешения для проектов: доступ ко всем файлам, "
+                + "камера, Bluetooth, фото и видео, музыка и аудио. PyIDE "
+                + "запрашивает их только при нажатии «Разрешить».\n");
         RU.put("undo", "Отменить");
         RU.put("redo", "Повторить");
         RU.put("checkUpdates", "Проверить обновления");
@@ -668,7 +729,7 @@ public class L {
         RU.put("pypipLocalNewer", "Установлен PyPIP %1$s — новее, чем на GitHub (%2$s)");
         RU.put("pypipUpdateTitle", "Обновление PyPIP");
         RU.put("pypipInstalled", "Установлен: %1$s");
-        RU.put("pypipUpdateNeeded", "PyIDE 1.9.0 лучше всего работает с PyPIP 3.0.");
+        RU.put("pypipUpdateNeeded", "PyIDE 2.0.0 лучше всего работает с PyPIP 3.0.");
         RU.put("animations", "Анимации");
         RU.put("animationsHint", "Плавные переходы и отклик кнопок");
         RU.put("updateSection", "Обновления PyIDE");
@@ -770,8 +831,8 @@ public class L {
                 + "PyPIP 3.0 (современную) или PyPIP 2.0 (старую, намного хуже).\n");
         RU.put("helpSettings",
                 "Настройки\n\n"
-                + "Вкладки: Главное, Вид, Редактор, Запуск, Сеть. Поиск находит "
-                + "настройки по названию.\n\n"
+                + "Вкладки: Главное, Вид, Редактор, Запуск, Разрешения, Сеть. Поиск "
+                + "находит настройки по названию.\n\n"
                 + "Главное: язык, всплывающие сообщения, пункты меню трёх точек.\n"
                 + "Вид: тема, шрифт и анимации. Анимации добавляют плавные переходы "
                 + "и отклик кнопок; их можно выключить. Темы: Тёмная, Светлая, Monokai, Dracula, AMOLED, "
@@ -782,6 +843,8 @@ public class L {
                 + "кодировка файлов (UTF-8, GBK, GB2312).\n"
                 + "Запуск: автосохранение перед запуском, работа в фоне, «не выключать "
                 + "экран во время выполнения», архив версии Python.\n"
+                + "Разрешения: необязательные разрешения для проектов (доступ ко "
+                + "всем файлам, камера, Bluetooth, фото и видео, музыка и аудио).\n"
                 + "Сеть: Проверить обновления PyIDE, обновления pip и PyPIP.\n\n"
                 + "Архив версии Python — файл .tar.gz (как на сайте python.org). "
                 + "Он распаковывается, его папка Lib ставится первой в путь импорта, "

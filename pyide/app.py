@@ -7,10 +7,10 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
 
-from . import __version__, i18n, linter
+from . import __version__, fonts, i18n, linter, updater
 from .config import Config
 from .dialogs import (AboutDialog, FindDialog, GotoDialog, HelpDialog,
-                     LintDialog, SettingsDialog)
+                     LintDialog, SettingsDialog, UpdateDialog)
 from .editor import EditorTab
 from .formatter import format_code
 from .runner import PythonRunner
@@ -33,8 +33,15 @@ class IDE:
         self.tr = i18n.set_language(self.lang)
         self.t = self.tr.t
         self.theme = by_key(self.config.get("theme"))
+        fonts.load_bundled()
         self._all_fonts = set(tkfont.families(root))
-        self.font_family = self._pick_font(self.config.get("font"))
+        self.font_map = fonts.resolve(self._all_fonts,
+                                      self.config.get("custom_font"))
+        font_key = self.config.get("font")
+        if font_key not in self.font_map:
+            font_key = "system"
+        self.font_key = font_key
+        self.font_family = self.font_map.get(font_key) or self._pick_font(None)
         self.font_size = int(self.config.get("font_size") or 11)
         self.tabs = []
         self.current = None
@@ -46,6 +53,8 @@ class IDE:
         self.goto_dialog = None
         self.settings_dialog = None
         self.help_dialog = None
+        self.update_dialog = None
+        self._update_checking = False
         self._flash_job = None
         self._last_dir = None
 
@@ -70,8 +79,7 @@ class IDE:
         return "TkFixedFont"
 
     def available_fonts(self):
-        fonts = [name for name in FONT_CANDIDATES if name in self._all_fonts]
-        return fonts or ["TkFixedFont"]
+        return [key for key, _label, _family in fonts.entries(self)]
 
     # ---------- layout ----------
     def _build_layout(self):
@@ -216,6 +224,7 @@ class IDE:
 
         hm = make_menu()
         hm.add_command(label=t("help"), accelerator="F1", command=self.show_help)
+        hm.add_command(label=t("checkUpdates"), command=self.check_updates)
         hm.add_command(label=t("about"), command=self.show_about)
         menubar.add_cascade(label=t("menuHelp"), menu=hm)
 
@@ -471,6 +480,12 @@ class IDE:
                         self._update_lint_label()
                     if show_dialog:
                         LintDialog(self, tab)
+                elif item and item[0] == "update_check":
+                    _, info, manual = item
+                    self._on_update_checked(info, manual)
+                elif item and item[0] == "update_downloaded":
+                    _, info, path, result = item
+                    self._on_update_downloaded(info, path, result)
         except queue.Empty:
             pass
         except tk.TclError:
@@ -716,10 +731,27 @@ class IDE:
         self.config.set("theme", key)
         self.apply_theme()
 
-    def set_font(self, name):
-        self.font_family = name
-        self.config.set("font", name)
+    def set_font(self, key):
+        if key not in self.font_map:
+            return False
+        self.font_key = key
+        self.font_family = self.font_map[key]
+        self.config.set("font", key)
         self.apply_theme()
+        return True
+
+    def set_custom_font(self, path):
+        family = fonts.load_custom_family(path)
+        if not family:
+            return False
+        self._all_fonts = set(tkfont.families(self.root)) | {family}
+        self.font_map["custom"] = family
+        self.font_key = "custom"
+        self.font_family = family
+        self.config.set("custom_font", path)
+        self.config.set("font", "custom")
+        self.apply_theme()
+        return True
 
     def set_font_size(self, size):
         try:
@@ -773,6 +805,20 @@ class IDE:
             return
         self.settings_dialog = SettingsDialog(self)
 
+    def reopen_settings(self):
+        """Rebuild the settings window with the new theme."""
+        self.root.after_idle(self._reopen_settings)
+
+    def _reopen_settings(self):
+        try:
+            if self._alive(self.settings_dialog):
+                dialog = self.settings_dialog
+                self.settings_dialog = None
+                dialog.destroy()
+            self.settings_dialog = SettingsDialog(self)
+        except tk.TclError:
+            pass
+
     def show_help(self):
         if self._alive(self.help_dialog):
             self.help_dialog.lift()
@@ -781,6 +827,84 @@ class IDE:
 
     def show_about(self):
         AboutDialog(self)
+
+    # ---------- updates ----------
+    def check_updates(self):
+        if self._update_checking:
+            self.flash(self.t("updateChecking"))
+            return
+        self._update_checking = True
+        self.flash(self.t("updateChecking"))
+
+        def worker():
+            info = updater.check(__version__)
+            self._work_queue.put(("update_check", info, True))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_checked(self, info, manual=True):
+        self._update_checking = False
+        if info.error is not None:
+            messagebox.showerror(
+                self.t("appName"),
+                self.t("updateCheckFailed", err=info.error), parent=self.root)
+            return
+        if not info.version:
+            messagebox.showinfo(self.t("appName"), self.t("updateNoRelease"),
+                                parent=self.root)
+            return
+        cmp = updater.compare_versions(__version__, info.version)
+        if cmp < 0:
+            self._close_update_dialog()
+            self.update_dialog = UpdateDialog(self, info)
+        elif cmp > 0:
+            messagebox.showinfo(
+                self.t("appName"),
+                self.t("updateLocalNewer", local=__version__,
+                       remote=info.version), parent=self.root)
+        else:
+            messagebox.showinfo(
+                self.t("appName"),
+                self.t("updateUpToDate", version=__version__), parent=self.root)
+
+    def _close_update_dialog(self):
+        try:
+            if self._alive(self.update_dialog):
+                dialog = self.update_dialog
+                self.update_dialog = None
+                dialog.destroy()
+        except tk.TclError:
+            pass
+
+    def start_update_download(self, info):
+        def worker():
+            ext = ".exe" if os.name == "nt" else ""
+            path = os.path.join(tempfile.gettempdir(),
+                                "PyIDE-Desktop-" + info.version + ext)
+            try:
+                updater.download(info.asset_url, path)
+                result = updater.apply_update(path)
+            except Exception as exc:
+                result = "error:" + (str(exc) or exc.__class__.__name__)
+            self._work_queue.put(("update_downloaded", info, path, result))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_update_downloaded(self, info, path, result):
+        self._close_update_dialog()
+        if result == "restart":
+            messagebox.showinfo(self.t("appName"),
+                                self.t("updateInstalled"), parent=self.root)
+            self.close()
+        elif result == "manual":
+            messagebox.showinfo(self.t("appName"),
+                                self.t("updateManual", path=path),
+                                parent=self.root)
+        else:
+            err = result.split(":", 1)[1] if ":" in result else result
+            messagebox.showerror(self.t("appName"),
+                                 self.t("updateDownloadFailed", err=err),
+                                 parent=self.root)
 
     # ---------- close ----------
     def close(self):

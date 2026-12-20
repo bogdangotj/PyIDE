@@ -9,7 +9,7 @@ sys.path.insert(0, os.path.dirname(__file__))
 TMP_CONFIG = tempfile.mkdtemp(prefix="pyide_test_config_")
 os.environ["PYIDE_CONFIG_DIR"] = TMP_CONFIG
 
-from pyide import __version__, i18n, linter
+from pyide import __version__, fonts, i18n, linter, updater
 from pyide.app import IDE
 from pyide.config import Config, DEFAULTS
 from pyide.formatter import format_code
@@ -52,6 +52,55 @@ def test_themes():
     for key in ORDER:
         assert NAME_KEYS[key] in i18n.EN
         assert NAME_KEYS[key] in i18n.RU
+
+
+def test_fonts():
+    assert "system" in fonts.FONT_KEYS and "custom" in fonts.FONT_KEYS
+    for key, filename, label_key, _cands in fonts.FONTS:
+        assert label_key in i18n.EN and label_key in i18n.RU, label_key
+        if filename:
+            path = os.path.join(fonts.FONT_DIR, filename)
+            assert os.path.isfile(path), path
+    # the bundled fonts match the Android assets
+    assets = os.path.join(os.path.dirname(__file__), "android-ide", "app",
+                          "src", "main", "assets", "fonts")
+    if os.path.isdir(assets):
+        bundled = sorted(os.listdir(fonts.FONT_DIR))
+        assert bundled == sorted(os.listdir(assets)), bundled
+
+
+def test_updater():
+    assert updater.compare_versions("1.1.0", "1.2.0") == -1
+    assert updater.compare_versions("1.10.0", "1.9.0") == 1
+    assert updater.compare_versions("1.1.0", "1.1") == 0
+    assert updater.TAG_RE.match("desktop-v1.1.0")
+    assert not updater.TAG_RE.match("v1.9.0")
+    original = updater.fetch_releases
+
+    def fake(timeout=10):
+        return [
+            {"tag_name": "v1.9.0", "body": "android",
+             "assets": [{"name": "PyIDE-release.apk", "browser_download_url": "u0"}]},
+            {"tag_name": "desktop-v1.0.0", "body": "old",
+             "assets": [{"name": "PyIDE-Desktop-Windows.exe", "browser_download_url": "u1"}]},
+            {"tag_name": "desktop-v1.2.0", "body": "new notes",
+             "html_url": "page",
+             "assets": [
+                 {"name": "PyIDE-Desktop-Linux", "browser_download_url": "lin"},
+                 {"name": "PyIDE-Desktop-Windows.exe", "browser_download_url": "win"}]},
+        ]
+
+    updater.fetch_releases = fake
+    try:
+        info = updater.check("1.1.0")
+        assert info.error is None
+        assert info.version == "1.2.0", info.version
+        assert info.notes == "new notes"
+        assert info.page_url == "page"
+        assert info.asset_url == ("win" if os.name == "nt" else "lin"), info.asset_url
+        assert updater.compare_versions("1.1.0", info.version) < 0
+    finally:
+        updater.fetch_releases = original
 
 
 def test_i18n():
@@ -186,6 +235,9 @@ def test_terminal():
     assert not os.path.exists(os.path.join(root_dir, "sub"))
     s.execute("rm a.txt")
     assert not os.path.exists(os.path.join(root_dir, "a.txt"))
+    if os.name == "nt":
+        _, out = s.execute("Write-Output ps-hello")
+        assert "ps-hello" in out, out
     _, out = s.execute("pypip status")
     assert "pip" in out.lower()
     _, out = s.execute("python --version")
@@ -344,7 +396,22 @@ def test_gui():
     settings.search.delete(0, tk.END)
     settings.search.insert(0, "zzzz-nothing")
     settings._filter()
-    settings.destroy()
+    assert settings.search_icon is not None
+    # theme change rebuilds the settings window with the new colors
+    ide.set_theme("light")
+    ide.reopen_settings()
+    root.update()
+    assert ide.settings_dialog is not None and ide.settings_dialog is not settings
+    assert str(ide.settings_dialog.cget("bg")).lower() == "#f0f0f0"
+    ide.settings_dialog.destroy()
+    ide.set_theme("dracula")
+    # fonts: the picker uses the bundled fonts when they are available
+    assert "system" in ide.available_fonts()
+    for key in ide.available_fonts():
+        if key != "system":
+            assert ide.set_font(key)
+            break
+    ide.set_font("system")
     ide.show_help()
     help_dialog = ide.help_dialog
     assert help_dialog is not None
@@ -387,8 +454,9 @@ def test_gui():
 
 def main():
     tests = [
-        test_tokenize, test_themes, test_i18n, test_config, test_formatter,
-        test_runner, test_repl, test_terminal, test_linter, test_gui,
+        test_tokenize, test_themes, test_fonts, test_updater, test_i18n,
+        test_config, test_formatter, test_runner, test_repl, test_terminal,
+        test_linter, test_gui,
     ]
     for test in tests:
         test()

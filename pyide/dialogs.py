@@ -3,11 +3,88 @@ import platform
 import sys
 import tkinter as tk
 import tkinter.font as tkfont
-from tkinter import messagebox
+from tkinter import filedialog, messagebox
 
-from . import __version__, help_text
+from . import __version__, fonts, help_text
 from .config import ENCODINGS
 from .themes import NAME_KEYS, ORDER
+
+
+class _SearchIcon(tk.Canvas):
+    """Small magnifier icon drawn in the theme color."""
+
+    def __init__(self, parent, theme, size=18):
+        super().__init__(parent, width=size, height=size, bg=theme.panel,
+                         highlightthickness=0, bd=0)
+        color = theme.label_text
+        self.create_oval(3, 3, size - 7, size - 7, outline=color, width=2)
+        self.create_line(size - 7, size - 7, size - 3, size - 3,
+                         fill=color, width=2)
+
+
+class FontPicker(tk.Frame):
+    """Font selector: every font name in the list is shown in its font."""
+
+    def __init__(self, parent, app, entries, current_key, on_select, small):
+        theme = app.theme
+        super().__init__(parent, bg=theme.panel)
+        self.app = app
+        self.entries = entries
+        self.on_select = on_select
+        self.small = small
+        self.theme = theme
+        self.popup = None
+        current = entries[0]
+        for entry in entries:
+            if entry[0] == current_key:
+                current = entry
+                break
+        self.button = tk.Button(
+            self, text=current[1], command=self.open, bg=theme.button_bg,
+            fg=theme.button_text, activebackground=theme.toolbar,
+            activeforeground=theme.button_text, relief="flat", bd=0,
+            padx=10, pady=4, highlightthickness=0, cursor="hand2",
+            font=(current[2], small))
+        self.button.pack()
+
+    def open(self):
+        if self.popup is not None:
+            self.close()
+            return
+        theme = self.theme
+        pop = tk.Toplevel(self)
+        pop.overrideredirect(True)
+        pop.configure(bg=theme.panel)
+        self.popup = pop
+        for key, label, family in self.entries:
+            item = tk.Label(pop, text=label, font=(family, self.small + 2),
+                            bg=theme.panel, fg=theme.text, anchor="w",
+                            padx=12, pady=6, cursor="hand2")
+            item.pack(fill=tk.X)
+            item.bind("<Button-1>", lambda e, k=key: self._choose(k))
+            item.bind("<Enter>",
+                      lambda e, w=item: w.configure(bg=theme.selection))
+            item.bind("<Leave>",
+                      lambda e, w=item: w.configure(bg=theme.panel))
+        pop.update_idletasks()
+        x = self.button.winfo_rootx()
+        y = self.button.winfo_rooty() + self.button.winfo_height()
+        pop.geometry("+%d+%d" % (x, y))
+        pop.bind("<Escape>", lambda e: self.close())
+        pop.bind("<FocusOut>", lambda e: self.close())
+        pop.focus_force()
+
+    def _choose(self, key):
+        self.close()
+        self.on_select(key)
+
+    def close(self):
+        if self.popup is not None:
+            try:
+                self.popup.destroy()
+            except tk.TclError:
+                pass
+            self.popup = None
 
 
 class _Dialog(tk.Toplevel):
@@ -78,6 +155,8 @@ class FindDialog(_Dialog):
         top = tk.Frame(self)
         top.pack(fill=tk.X, padx=12, pady=(12, 4))
         self.make_label(top, t("findPlaceholder")).pack(side=tk.LEFT, padx=(0, 8))
+        self.find_icon = _SearchIcon(top, self.theme)
+        self.find_icon.pack(side=tk.LEFT, padx=(0, 6))
         self.find_entry = self.make_entry(top)
         self.find_entry.pack(side=tk.LEFT, fill=tk.X, expand=True)
         row = tk.Frame(self)
@@ -222,8 +301,10 @@ class SettingsDialog(_Dialog):
 
         top = tk.Frame(self)
         top.pack(fill=tk.X, padx=12, pady=10)
+        self.search_icon = _SearchIcon(top, self.theme)
+        self.search_icon.pack(side=tk.LEFT, padx=(0, 6))
         self.search = self.make_entry(top)
-        self.search.pack(fill=tk.X)
+        self.search.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.search.bind("<KeyRelease>", self._filter)
         self.top_frame = top
 
@@ -258,20 +339,22 @@ class SettingsDialog(_Dialog):
             key = theme_rev.get(value)
             if key:
                 self.app.set_theme(key)
+                self.app.reopen_settings()
 
         self._add_row(t("theme"), lambda p: self.make_option(
             p, theme_var, theme_names, theme_changed), "appearance colors цвета")
 
-        fonts = app.available_fonts()
-        font_value = app.font_family if app.font_family in fonts else fonts[0]
-        font_var = tk.StringVar(value=font_value)
+        font_entries = fonts.entries(app)
 
-        def font_changed(value):
-            if value:
-                self.app.set_font(value)
+        def font_changed(key):
+            if key == "custom":
+                self._pick_custom_font()
+                return
+            self.app.set_font(key)
 
-        self._add_row(t("font"), lambda p: self.make_option(
-            p, font_var, fonts, font_changed), "appearance font шрифт")
+        self._add_row(t("font"), lambda p: FontPicker(
+            p, app, font_entries, app.font_key, font_changed, self._small),
+            "appearance font шрифт")
 
         size_var = tk.StringVar(value=str(app.font_size))
 
@@ -328,7 +411,29 @@ class SettingsDialog(_Dialog):
         self._add_section(t("secRun"))
         self._add_check("autosave", "autosave", "run")
 
+        # Updates
+        self._add_section(t("secUpdates"))
+        self._add_row(t("checkUpdates"), lambda p: self.make_button(
+            p, t("checkUpdates"), self._check_updates),
+            "updates github обновления версия version")
+
         self._filter()
+
+    def _check_updates(self):
+        self.app.check_updates()
+
+    def _pick_custom_font(self):
+        path = filedialog.askopenfilename(
+            parent=self, title=self.t("fontCustomTitle"),
+            filetypes=[("TTF / OTF", "*.ttf *.otf"),
+                       (self.t("allFiles"), "*.*")])
+        if not path:
+            return
+        if not self.app.set_custom_font(path):
+            messagebox.showerror(self.t("appName"),
+                                 self.t("fontCustomFailed"), parent=self)
+            return
+        self.app.reopen_settings()
 
     def _add_section(self, title):
         self.section_index += 1
@@ -401,6 +506,8 @@ class HelpDialog(_Dialog):
         top.pack(fill=tk.X, padx=12, pady=10)
         self.top_frame = top
         self.make_label(top, t("helpSearchHint")).pack(side=tk.LEFT, padx=(0, 8))
+        self.search_icon = _SearchIcon(top, self.theme)
+        self.search_icon.pack(side=tk.LEFT, padx=(0, 6))
         self.search = self.make_entry(top)
         self.search.pack(side=tk.LEFT, fill=tk.X, expand=True)
         self.search.bind("<KeyRelease>", self._on_search)
@@ -584,5 +691,56 @@ class AboutDialog(_Dialog):
             self.make_label(row, value).pack(side=tk.RIGHT)
         studio = self.make_label(frame, t("aboutStudio"), hint=True)
         studio.pack(anchor="w", pady=(12, 8))
+        self.make_button(frame, t("checkUpdates"),
+                         app.check_updates).pack(side=tk.LEFT)
         self.make_button(frame, t("close"), self.destroy).pack(
             side=tk.RIGHT)
+
+
+class UpdateDialog(_Dialog):
+    def __init__(self, app, info):
+        super().__init__(app, app.t("updateAvailableTitle"), resizable=True)
+        self.info = info
+        self.geometry("560x420")
+        self.minsize(420, 300)
+        t = self.t
+        body = tk.Frame(self, bg=self.theme.panel)
+        body.pack(fill=tk.BOTH, expand=True, padx=16, pady=12)
+        self.body = body
+        self.header = self.make_label(
+            body, t("updateVersionLine", local=__version__,
+                    remote=info.version))
+        self.header.pack(anchor="w", pady=(0, 8))
+        self.changelog_label = self.make_label(body, t("updateChangelog"))
+        self.changelog_label.pack(anchor="w")
+        self.text = tk.Text(
+            body, wrap="word", height=10, state=tk.NORMAL, padx=8, pady=6,
+            bg=self.theme.output_bg, fg=self.theme.output_text,
+            font=(app.font_family, self._small), highlightthickness=0, bd=0)
+        self.text.insert("1.0", info.notes or t("updateBodyEmpty"))
+        self.text.configure(state=tk.DISABLED)
+        self.text.pack(fill=tk.BOTH, expand=True, pady=(4, 8))
+        self.status = self.make_label(body, "", hint=True)
+        self.status.pack(anchor="w", pady=(0, 6))
+        buttons = tk.Frame(body, bg=self.theme.panel)
+        buttons.pack(fill=tk.X)
+        self.buttons = buttons
+        self.later = self.make_button(buttons, t("updateLater"), self.destroy)
+        self.later.pack(side=tk.RIGHT)
+        self.install = self.make_button(buttons, t("updateInstall"),
+                                        self._install)
+        self.install.pack(side=tk.RIGHT, padx=(0, 6))
+        if not info.asset_url:
+            self.install.configure(state=tk.DISABLED)
+            self.status.configure(text=t("updateNoRelease"))
+
+    def _install(self):
+        self.install.configure(state=tk.DISABLED)
+        self.later.configure(state=tk.DISABLED)
+        self.status.configure(text=self.t("updateDownloading"))
+        self.app.start_update_download(self.info)
+
+    def destroy(self):
+        if getattr(self.app, "update_dialog", None) is self:
+            self.app.update_dialog = None
+        super().destroy()

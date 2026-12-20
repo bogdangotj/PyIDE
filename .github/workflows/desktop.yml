@@ -25,7 +25,7 @@ jobs:
         run: python test_pyide.py
 
       - name: Build executable
-        run: pyinstaller --noconfirm --onefile --windowed --name PyIDE --paths . pyide_desktop.py
+        run: pyinstaller --noconfirm --onefile --windowed --name PyIDE --paths . --collect-data pyide pyide_desktop.py
 
       - uses: actions/upload-artifact@v4
         with:
@@ -40,7 +40,7 @@ jobs:
       - name: Install Tk and Xvfb
         run: |
           sudo apt-get update
-          sudo apt-get install -y python3-venv python3-tk xvfb
+          sudo apt-get install -y python3-venv python3-tk xvfb fontconfig
 
       - name: Install tools
         run: |
@@ -51,9 +51,42 @@ jobs:
         run: xvfb-run -a .venv/bin/python test_pyide.py
 
       - name: Build executable
-        run: .venv/bin/pyinstaller --noconfirm --onefile --windowed --name PyIDE --paths . pyide_desktop.py
+        run: .venv/bin/pyinstaller --noconfirm --onefile --windowed --name PyIDE --paths . --collect-data pyide pyide_desktop.py
 
       - uses: actions/upload-artifact@v4
         with:
           name: PyIDE-Desktop-Linux
           path: dist/PyIDE
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    needs: [windows, linux]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release
+
+      - name: Prepare release files
+        run: |
+          cp release/PyIDE-Desktop-Windows/PyIDE.exe release/PyIDE-Desktop-Windows.exe
+          cp release/PyIDE-Desktop-Linux/PyIDE release/PyIDE-Desktop-Linux
+          chmod +x release/PyIDE-Desktop-Linux
+          ls -l release
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: PyIDE Desktop ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          files: |
+            release/PyIDE-Desktop-Windows.exe
+            release/PyIDE-Desktop-Linux
+          body: |
+            PyIDE Desktop ${{ github.ref_name }}
+
+            - Windows: PyIDE-Desktop-Windows.exe
+            - Linux: PyIDE-Desktop-Linux (run: chmod +x PyIDE-Desktop-Linux && ./PyIDE-Desktop-Linux)
+
+            The Check for updates button in the app downloads these files.

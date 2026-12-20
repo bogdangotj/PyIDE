@@ -124,7 +124,23 @@ class TerminalSession:
             errors="replace", creationflags=creation_flags())
         return self._finish(proc)
 
+    @staticmethod
+    def _powershell():
+        if os.name != "nt":
+            return None
+        return shutil.which("powershell.exe") or shutil.which("powershell")
+
     def _run_shell(self, line):
+        ps = self._powershell()
+        if ps:
+            command = ("[Console]::OutputEncoding="
+                       "[System.Text.Encoding]::UTF8; " + line)
+            proc = subprocess.run(
+                [ps, "-NoLogo", "-NoProfile", "-Command", command],
+                cwd=self.cwd, stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                errors="replace", creationflags=creation_flags())
+            return self._finish(proc)
         proc = subprocess.run(
             line, shell=True, cwd=self.cwd, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8",

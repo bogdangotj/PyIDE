@@ -7,7 +7,8 @@ APP_DIR_NAME = "PyIDE"
 DEFAULTS = {
     "theme": "dark",
     "language": "auto",
-    "font": None,
+    "font": "system",
+    "custom_font": None,
     "font_size": 11,
     "line_numbers": True,
     "line_num_pos": "left",
@@ -20,6 +21,11 @@ DEFAULTS = {
 }
 
 ENCODINGS = ["utf-8", "gbk", "gb2312"]
+FONT_KEYS = (
+    "system", "jetbrains", "sourcecode", "jetbrains_nerd", "hasklig_nerd",
+    "cascadia", "fira", "plex", "ubuntu", "robotomono", "monocraft",
+    "custom",
+)
 LINE_POSITIONS = ["left", "right"]
 
 
@@ -72,6 +78,11 @@ class Config:
             self.data["theme"] = DEFAULTS["theme"]
         if self.data.get("encoding") not in ENCODINGS:
             self.data["encoding"] = DEFAULTS["encoding"]
+        if self.data.get("font") not in FONT_KEYS:
+            self.data["font"] = DEFAULTS["font"]
+        if self.data.get("custom_font") is not None and not isinstance(
+                self.data.get("custom_font"), str):
+            self.data["custom_font"] = None
         if self.data.get("line_num_pos") not in LINE_POSITIONS:
             self.data["line_num_pos"] = DEFAULTS["line_num_pos"]
         size = self.data.get("font_size")
