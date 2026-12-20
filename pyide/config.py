@@ -18,6 +18,7 @@ DEFAULTS = {
     "encoding": "utf-8",
     "show_invisible": False,
     "autosave": True,
+    "animations": True,
 }
 
 ENCODINGS = ["utf-8", "gbk", "gb2312"]

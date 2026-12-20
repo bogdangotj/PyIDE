@@ -7,14 +7,14 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
 
-from . import __version__, fonts, i18n, linter, updater
+from . import __version__, animations, fonts, i18n, linter, pyarchive, updater
 from .config import Config
 from .dialogs import (AboutDialog, FindDialog, GotoDialog, HelpDialog,
                      LintDialog, SettingsDialog, UpdateDialog)
 from .editor import EditorTab
 from .formatter import format_code
 from .runner import PythonRunner
-from .themes import NAME_KEYS, THEMES, by_key
+from .themes import THEMES, by_key
 from .widgets import OutputPanel, PipPanel, PythonPanel, TerminalPanel
 
 FONT_CANDIDATES = [
@@ -57,10 +57,15 @@ class IDE:
         self._update_checking = False
         self._flash_job = None
         self._last_dir = None
+        self._spinner_job = None
+        self._spinner_index = 0
+        self._nav_hovers = {}
+        self.toolbar_buttons = {}
 
         root.title("PyIDE Desktop")
         root.geometry("1100x760")
         root.minsize(720, 480)
+        self.active_panel = "output"
         self._build_layout()
         self.apply_theme()
         self._bind_keys()
@@ -94,6 +99,12 @@ class IDE:
                                  cursor="hand2")
         self.lbl_lint.pack(side=tk.RIGHT, padx=8, pady=2)
         self.lbl_lint.bind("<Button-1>", lambda e: self.show_lint_results())
+        self.lbl_spin = tk.Label(self.statusbar, text="", anchor="e")
+        self.lbl_spin.pack(side=tk.RIGHT, padx=(4, 0), pady=2)
+
+        self.toolbar = tk.Frame(self.root, bg=theme.toolbar)
+        self.toolbar.pack(side=tk.TOP, fill=tk.X)
+        self._rebuild_toolbar()
 
         self.paned = tk.PanedWindow(self.root, orient=tk.VERTICAL,
                                     sashwidth=5, bd=0, sashrelief=tk.FLAT)
@@ -115,14 +126,7 @@ class IDE:
             "python": "panelPython",
             "pip": "panelPip",
         }
-        self.panel_buttons = {}
-        for name in PANELS:
-            button = tk.Button(
-                self.bottom_nav, text=self.t(self.panel_keys[name]),
-                command=lambda n=name: self.show_panel(n), relief="flat",
-                bd=0, padx=12, pady=4, highlightthickness=0, cursor="hand2")
-            button.pack(side=tk.LEFT)
-            self.panel_buttons[name] = button
+        self._rebuild_nav()
         self.bottom_host = tk.Frame(self.bottom, bg=theme.panel)
         self.bottom_host.pack(fill=tk.BOTH, expand=True)
         self.panels = {
@@ -144,17 +148,96 @@ class IDE:
         self.active_panel = name
         self._style_nav_buttons()
 
+    def _rebuild_nav(self):
+        theme = self.theme
+        for child in self.bottom_nav.winfo_children():
+            child.destroy()
+        self.panel_buttons = {}
+        self.panel_indicators = {}
+        self._nav_hovers = {}
+        for name in PANELS:
+            holder = tk.Frame(self.bottom_nav, bg=theme.toolbar)
+            holder.pack(side=tk.LEFT)
+            button = tk.Button(
+                holder, text=self.t(self.panel_keys[name]),
+                command=lambda n=name: self.show_panel(n), relief="flat",
+                bd=0, padx=12, pady=4, highlightthickness=0, cursor="hand2")
+            button.pack(side=tk.TOP, fill=tk.X)
+            indicator = tk.Frame(holder, height=2, bg=theme.toolbar)
+            indicator.pack(side=tk.BOTTOM, fill=tk.X)
+            self.panel_buttons[name] = button
+            self.panel_indicators[name] = indicator
+        self._style_nav_buttons()
+
     def _style_nav_buttons(self):
         theme = self.theme
         for name, button in self.panel_buttons.items():
             active = name == self.active_panel
+            base_bg = theme.bg if active else theme.toolbar
+            fg = theme.accent if active else theme.label_text
             button.configure(
-                bg=theme.bg if active else theme.toolbar,
-                fg=theme.accent if active else theme.label_text,
-                activebackground=theme.bg,
+                bg=base_bg, fg=fg, activebackground=theme.bg,
                 activeforeground=theme.accent,
                 font=(self.font_family, max(8, self.font_size - 1),
                       "bold" if active else "normal"))
+            indicator = self.panel_indicators.get(name)
+            if indicator is not None:
+                indicator.configure(
+                    bg=theme.accent if active else theme.toolbar)
+            hover = self._nav_hovers.get(name)
+            if hover is None:
+                hover = animations.HoverColor(
+                    button, self, base_bg, theme.button_bg, fg,
+                    theme.accent if active else theme.text)
+                self._nav_hovers[name] = hover
+            hover.normal_bg = base_bg
+            hover.hover_bg = theme.button_bg
+            hover.normal_fg = fg
+            hover.hover_fg = theme.accent if active else theme.text
+            hover._bg = base_bg
+            hover._fg = fg
+
+    def _rebuild_toolbar(self):
+        theme = self.theme
+        for child in self.toolbar.winfo_children():
+            child.destroy()
+        self.toolbar_buttons = {}
+        items = [
+            ("newFile", self.new_file, False),
+            ("open", self.open_file, False),
+            ("save", self.save_file, False),
+            None,
+            ("run", self.run_script, True),
+            ("stop", self.stop_script, False),
+            None,
+            ("toolbarFind", self.show_find, False),
+            ("settings", self.show_settings, False),
+            ("help", self.show_help, False),
+        ]
+        for item in items:
+            if item is None:
+                sep = tk.Frame(self.toolbar, width=1, bg=theme.button_bg)
+                sep.pack(side=tk.LEFT, fill=tk.Y, padx=6, pady=7)
+                continue
+            key, command, primary = item
+            if primary:
+                normal_bg = theme.accent
+                fg = animations.contrast_text(theme.accent)
+                hover_bg = animations.blend(theme.accent, fg, 0.18)
+            else:
+                normal_bg = theme.toolbar
+                fg = theme.text
+                hover_bg = theme.button_bg
+            button = tk.Button(
+                self.toolbar, text=self.t(key), command=command,
+                bg=normal_bg, fg=fg, activebackground=hover_bg,
+                activeforeground=fg, relief="flat", bd=0, padx=9, pady=4,
+                highlightthickness=0, cursor="hand2",
+                font=(self.font_family, max(8, self.font_size - 1),
+                      "bold" if primary else "normal"))
+            button.pack(side=tk.LEFT, padx=1, pady=4)
+            animations.HoverColor(button, self, normal_bg, hover_bg, fg, fg)
+            self.toolbar_buttons[key] = button
 
     def show_panel(self, name):
         self._show_panel_only(name)
@@ -260,14 +343,18 @@ class IDE:
         self._build_menu()
         for frame in (self.top, self.editor_host):
             frame.configure(bg=theme.bg)
-        for frame in (self.tabbar, self.bottom_nav, self.statusbar):
+        for frame in (self.toolbar, self.tabbar, self.bottom_nav,
+                      self.statusbar):
             frame.configure(bg=theme.toolbar)
         for frame in (self.bottom, self.bottom_host):
             frame.configure(bg=theme.panel)
+        self._rebuild_toolbar()
         small = (family, max(8, size - 1))
-        for label in (self.lbl_pos, self.lbl_msg, self.lbl_lint):
+        for label in (self.lbl_pos, self.lbl_msg, self.lbl_lint,
+                      self.lbl_spin):
             label.configure(bg=theme.toolbar, fg=theme.label_text, font=small)
         self.lbl_lint.configure(fg=theme.accent)
+        self.lbl_spin.configure(fg=theme.accent)
         self._style_nav_buttons()
         for panel in self.panels.values():
             panel.apply_theme(theme, family, size)
@@ -283,22 +370,35 @@ class IDE:
         self.tab_widgets = {}
         for tab in self.tabs:
             active = tab is self.current
-            frame = tk.Frame(self.tabbar, bg=theme.bg if active else theme.toolbar)
+            base = theme.bg if active else theme.toolbar
+            frame = tk.Frame(self.tabbar, bg=base)
             frame.pack(side=tk.LEFT, padx=(0, 1), pady=(4, 0))
+            row = tk.Frame(frame, bg=base)
+            row.pack(fill=tk.X)
             label = tk.Label(
-                frame, text=self._tab_title(tab), padx=10, pady=4,
-                bg=theme.bg if active else theme.toolbar,
-                fg=theme.text if active else theme.label_text,
-                font=(self.font_family, max(8, self.font_size - 1)))
+                row, text=self._tab_title(tab), padx=10, pady=4,
+                bg=base, fg=theme.text if active else theme.label_text,
+                font=(self.font_family, max(8, self.font_size - 1),
+                      "bold" if active else "normal"))
             label.pack(side=tk.LEFT)
             label.bind("<Button-1>", lambda e, tb=tab: self.select_tab(tb))
             close = tk.Label(
-                frame, text="\u2715", padx=6, pady=4,
-                bg=theme.bg if active else theme.toolbar,
-                fg=theme.hint, cursor="hand2")
+                row, text="\u2715", padx=6, pady=4, bg=base,
+                fg=theme.hint, cursor="hand2",
+                font=(self.font_family, max(8, self.font_size - 1)))
             close.pack(side=tk.LEFT)
             close.bind("<Button-1>", lambda e, tb=tab: self.close_tab(tb))
+            underline = tk.Frame(
+                frame, height=2,
+                bg=theme.accent if active else theme.toolbar)
+            underline.pack(fill=tk.X)
             self.tab_widgets[tab] = (frame, label)
+            if not active:
+                animations.HoverColor(label, self, theme.toolbar,
+                                      theme.button_bg, theme.label_text,
+                                      theme.text)
+                animations.HoverColor(close, self, theme.toolbar,
+                                      theme.button_bg, theme.hint, theme.text)
 
     def _tab_title(self, tab):
         title = tab.title()
@@ -486,6 +586,9 @@ class IDE:
                 elif item and item[0] == "update_downloaded":
                     _, info, path, result = item
                     self._on_update_downloaded(info, path, result)
+                elif item and item[0] == "py_archive":
+                    _, meta, error = item
+                    self._on_py_archive(meta, error)
         except queue.Empty:
             pass
         except tk.TclError:
@@ -638,6 +741,7 @@ class IDE:
         self.running_tab = tab
         self._update_tab_titles()
         self.runner.start(run_path, cwd=os.path.dirname(run_path) or None)
+        self._start_spinner()
 
     def stop_script(self):
         if self.runner.running:
@@ -658,6 +762,7 @@ class IDE:
                     self.panels["output"].append(
                         self.t("finished", code=payload))
                     self.running_tab = None
+                    self._stop_spinner()
                     self._update_tab_titles()
         except queue.Empty:
             pass
@@ -906,8 +1011,80 @@ class IDE:
                                  self.t("updateDownloadFailed", err=err),
                                  parent=self.root)
 
+    # ---------- spinner ----------
+    def _start_spinner(self):
+        self._stop_spinner()
+        self._spinner_index = 0
+        self._spin_tick()
+
+    def _spin_tick(self):
+        self._spinner_job = None
+        if not self.runner.running:
+            try:
+                self.lbl_spin.configure(text="")
+            except tk.TclError:
+                pass
+            return
+        try:
+            if animations.enabled(self):
+                frames = animations.SPINNER_FRAMES
+                self.lbl_spin.configure(
+                    text=frames[self._spinner_index % len(frames)])
+                self._spinner_index += 1
+                self._spinner_job = self.root.after(90, self._spin_tick)
+            else:
+                self.lbl_spin.configure(text=self.t("running"))
+                self._spinner_job = self.root.after(200, self._spin_tick)
+        except tk.TclError:
+            self._spinner_job = None
+
+    def _stop_spinner(self):
+        if self._spinner_job is not None:
+            try:
+                self.root.after_cancel(self._spinner_job)
+            except tk.TclError:
+                pass
+            self._spinner_job = None
+        try:
+            self.lbl_spin.configure(text="")
+        except tk.TclError:
+            pass
+
+    # ---------- Python version archive ----------
+    def start_py_archive(self, path):
+        self.flash(self.t("pyArchiveUnpacking"))
+
+        def worker():
+            try:
+                meta = pyarchive.apply(path)
+                error = None
+            except Exception as exc:
+                meta = None
+                error = str(exc) or exc.__class__.__name__
+            self._work_queue.put(("py_archive", meta, error))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_py_archive(self, meta, error):
+        if error is not None:
+            self.flash(self.t("pyArchiveBad"))
+            messagebox.showerror(
+                self.t("appName"),
+                self.t("pyArchiveBad") + ": " + error, parent=self.root)
+            return
+        self.flash(self.t("pyArchiveApplied"))
+        if self._alive(self.settings_dialog):
+            self.reopen_settings()
+
+    def remove_py_archive(self):
+        pyarchive.remove()
+        self.flash(self.t("pyArchiveRemoved"))
+        if self._alive(self.settings_dialog):
+            self.reopen_settings()
+
     # ---------- close ----------
     def close(self):
+        self._stop_spinner()
         for tab in list(self.tabs):
             if tab.dirty:
                 answer = messagebox.askyesnocancel(

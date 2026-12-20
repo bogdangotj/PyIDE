@@ -6,13 +6,15 @@ import subprocess
 import sys
 import threading
 
+from . import pyarchive
+
 
 def creation_flags():
     return subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 
 
-def python_cmd():
-    """Command prefix that starts the system Python, or None."""
+def system_python_cmd():
+    """Command prefix for the Python of the computer, or None."""
     if getattr(sys, "frozen", False):
         for name in ("python3", "python", "py"):
             path = shutil.which(name)
@@ -20,6 +22,28 @@ def python_cmd():
                 return [path]
         return None
     return [sys.executable]
+
+
+def python_cmd():
+    """Command prefix for user code: archive Python or system Python."""
+    meta = pyarchive.load()
+    if meta:
+        exe = pyarchive.executable_path(meta)
+        if exe:
+            return [exe]
+    return system_python_cmd()
+
+
+def python_env():
+    """Environment for user code, with the archive Lib on PYTHONPATH."""
+    env = os.environ.copy()
+    env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONUNBUFFERED"] = "1"
+    libs = pyarchive.active_libs()
+    if libs:
+        old = env.get("PYTHONPATH")
+        env["PYTHONPATH"] = os.pathsep.join(libs + ([old] if old else []))
+    return env
 
 
 def decode(data):
@@ -44,9 +68,7 @@ class PythonRunner:
             self.queue.put(("out", "Python not found"))
             self.queue.put(("done", 127))
             return False
-        env = os.environ.copy()
-        env["PYTHONIOENCODING"] = "utf-8"
-        env["PYTHONUNBUFFERED"] = "1"
+        env = python_env()
         self.proc = subprocess.Popen(
             py + ["-u", script_path],
             cwd=cwd or os.path.dirname(script_path) or None,
@@ -142,9 +164,7 @@ class PythonRepl:
             self.queue.put(("out", "Python not found"))
             self.queue.put(("done", 127))
             return False
-        env = os.environ.copy()
-        env["PYTHONIOENCODING"] = "utf-8"
-        env["PYTHONUNBUFFERED"] = "1"
+        env = python_env()
         self.proc = subprocess.Popen(
             py + ["-u", "-c", REPL_SOURCE],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,

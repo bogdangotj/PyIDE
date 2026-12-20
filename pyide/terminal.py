@@ -4,7 +4,7 @@ import shlex
 import shutil
 import subprocess
 
-from .runner import creation_flags, python_cmd
+from .runner import creation_flags, python_cmd, python_env
 
 
 def split_args(line):
@@ -121,7 +121,8 @@ class TerminalSession:
         proc = subprocess.run(
             args, cwd=self.cwd, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-            errors="replace", creationflags=creation_flags())
+            errors="replace", creationflags=creation_flags(),
+            env=python_env())
         return self._finish(proc)
 
     @staticmethod
@@ -139,10 +140,12 @@ class TerminalSession:
                 [ps, "-NoLogo", "-NoProfile", "-Command", command],
                 cwd=self.cwd, stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                errors="replace", creationflags=creation_flags())
+                errors="replace", creationflags=creation_flags(),
+                env=python_env())
             return self._finish(proc)
         proc = subprocess.run(
             line, shell=True, cwd=self.cwd, stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-            errors="replace", creationflags=creation_flags())
+            errors="replace", creationflags=creation_flags(),
+            env=python_env())
         return self._finish(proc)

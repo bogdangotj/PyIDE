@@ -179,6 +179,23 @@ EN = {
     "encoding": "File encoding",
     "encodingHint": "Encoding used to open files. Files are saved as UTF-8.",
     "autosave": "Autosave before run",
+    "animations": "Animations",
+    "animationsHint": "Smooth transitions and button feedback",
+    "pyArchive": "Python version archive",
+    "pyArchiveNone": "Not selected (system Python {ver})",
+    "pyArchiveCurrent": "Selected: {name}",
+    "pyArchivePython": "Python {ver}",
+    "pickPyArchive": "Choose archive...",
+    "pyArchiveHint": "Sources or portable Python: .tar.gz, .tar.xz or .zip from python.org",
+    "pyArchiveFileTypes": "Python archives (*.tar.gz *.tgz *.tar.xz *.tar.bz2 *.zip)",
+    "pyArchiveTitle": "Choose a Python version archive",
+    "pyArchiveUnpacking": "Unpacking archive...",
+    "pyArchiveApplied": "Archive unpacked",
+    "pyArchiveBad": "Cannot unpack archive",
+    "pyArchiveRemoved": "Archive removed",
+    "remove": "Remove",
+    "aboutPyArchive": "Python archive",
+    "toolbarFind": "Find",
     "themeDark": "Dark",
     "themeLight": "Light",
     "themeMonokai": "Monokai",
@@ -205,11 +222,13 @@ EN = {
         "Basics\n\n"
         "PyIDE Desktop is a Python editor and runner for Windows and Linux. "
         "Write code in an editor tab and press F5 (or Run > Run). "
-        "Stop (Shift+F5) ends the script.\n\n"
+        "Stop (Shift+F5) ends the script. The toolbar under the menu has the "
+        "same main buttons.\n\n"
         "The Output panel under the editor shows the result and an Input "
         "field for input(). Buttons at the bottom switch the panels: "
         "Output, Terminal, Python, Pip.\n\n"
-        "Scripts run with the system Python of the computer. "
+        "Scripts run with the system Python of the computer, or with the "
+        "Python archive chosen in Settings > Run. "
         "A file without a name runs from a temporary untitled.py."),
     "helpFiles": (
         "Files\n\n"
@@ -288,7 +307,15 @@ EN = {
         "Editor: line numbers and their side, autocomplete, auto-pairs, "
         "automatic linter, invisible characters, encoding for opening files "
         "(UTF-8, GBK, GB2312).\n"
-        "Run: autosave before run.\n"
+        "Run: autosave before run, Python version archive "
+        "(.tar.gz or .zip from python.org). If the archive has a Python "
+        "executable (Windows embeddable zip, portable build), scripts, the "
+        "Python console, pip and the terminal use it. If the archive has "
+        "only sources, its Lib is added to the import path of the system "
+        "Python. The archive is unpacked into the PyIDE config folder and "
+        "can be removed there.\n"
+        "Appearance also has the Animations switch: smooth window and "
+        "button transitions.\n"
         "Updates: Check for updates downloads the new PyIDE Desktop from "
         "GitHub Releases and restarts the app.\n\n"
         "Settings are saved to %APPDATA%\\PyIDE\\settings.json on Windows "
@@ -309,9 +336,10 @@ EN = {
         "confirmation.\n"
         "- Background run with a notification and Keep screen on are not "
         "needed: a script runs while the PyIDE window is open.\n"
-        "- Material You animations are removed.\n"
-        "- The Python version archive is removed: the computer Python is "
-        "used.\n"
+        "- Animations are simple: dialog fade-in, button hover and a run "
+        "spinner. They can be turned off in Settings > Appearance.\n"
+        "- The Python version archive is unpacked into the settings folder "
+        "and can use its own executable or its Lib.\n"
         "- Invisible characters are highlighted with color, not replaced "
         "with dots.\n"
         "- Menus, tabs and hotkeys replace the phone gesture controls."),
@@ -500,6 +528,23 @@ RU = {
     "encoding": "Кодировка файлов",
     "encodingHint": "Кодировка для открытия файлов. Сохраняются файлы в UTF-8.",
     "autosave": "Автосохранение перед запуском",
+    "animations": "Анимации",
+    "animationsHint": "Плавные переходы и отклик кнопок",
+    "pyArchive": "Архив версии Python",
+    "pyArchiveNone": "Не выбран (системный Python {ver})",
+    "pyArchiveCurrent": "Выбран: {name}",
+    "pyArchivePython": "Python {ver}",
+    "pickPyArchive": "Выбрать архив...",
+    "pyArchiveHint": "Исходники или переносной Python: .tar.gz, .tar.xz или .zip с python.org",
+    "pyArchiveFileTypes": "Архивы Python (*.tar.gz *.tgz *.tar.xz *.tar.bz2 *.zip)",
+    "pyArchiveTitle": "Выберите архив версии Python",
+    "pyArchiveUnpacking": "Распаковка архива...",
+    "pyArchiveApplied": "Архив распакован",
+    "pyArchiveBad": "Не удалось распаковать архив",
+    "pyArchiveRemoved": "Архив удалён",
+    "remove": "Удалить",
+    "aboutPyArchive": "Архив Python",
+    "toolbarFind": "Найти",
     "themeDark": "Тёмная",
     "themeLight": "Светлая",
     "themeMonokai": "Monokai",
@@ -526,12 +571,14 @@ RU = {
         "Основное\n\n"
         "PyIDE Desktop — редактор и среда запуска Python для Windows и Linux. "
         "Напишите код во вкладке редактора и нажмите F5 (или «Запуск → "
-        "Запуск»). Кнопка «Стоп» (Shift+F5) останавливает скрипт.\n\n"
+        "Запуск»). Кнопка «Стоп» (Shift+F5) останавливает скрипт. На панели "
+        "инструментов под меню есть те же главные кнопки.\n\n"
         "Панель «Вывод» под редактором показывает результат и поле «Ввод» "
         "для input(). Панели внизу переключаются кнопками: Вывод, Терминал, "
         "Python, Pip.\n\n"
-        "Скрипт запускается системным Python компьютера. Файл без имени "
-        "запускается из временного untitled.py."),
+        "Скрипт запускается системным Python компьютера или архивом Python "
+        "из «Настройки → Запуск». Файл без имени запускается из временного "
+        "untitled.py."),
     "helpFiles": (
         "Файлы\n\n"
         "«Файл → Новый файл» (Ctrl+N) открывает новую вкладку. «Открыть...» "
@@ -611,7 +658,15 @@ RU = {
         "Редактор: номера строк и их сторона, автодополнение, автозакрытие "
         "скобок, автоматический линтер, невидимые символы, кодировка открытия "
         "файлов (UTF-8, GBK, GB2312).\n"
-        "Запуск: автосохранение перед запуском.\n"
+        "Запуск: автосохранение перед запуском, архив версии Python "
+        "(.tar.gz или .zip с python.org). Если в архиве есть исполняемый "
+        "файл Python (переносная сборка или Windows embeddable zip), "
+        "скрипты, консоль Python, pip и терминал используют его. Если в "
+        "архиве только исходники, его Lib добавляется в путь импорта "
+        "системного Python. Архив распаковывается в папку настроек PyIDE, "
+        "там его можно удалить.\n"
+        "В разделе «Вид» есть выключатель «Анимации»: плавное появление "
+        "окон и отклик кнопок.\n"
         "Обновления: «Проверить обновления» скачивает новый PyIDE Desktop из "
         "GitHub Releases и перезапускает приложение.\n\n"
         "Настройки сохраняются в %APPDATA%\\PyIDE\\settings.json на Windows и "
@@ -630,8 +685,10 @@ RU = {
         "— Корзина убрана: файл удаляется навсегда после подтверждения.\n"
         "— Работа в фоне с уведомлением и «не выключать экран» не нужны: "
         "скрипт работает, пока открыто окно PyIDE.\n"
-        "— Анимации Material You убраны.\n"
-        "— Архив версии Python убран: используется Python с компьютера.\n"
+        "— Анимации простые: появление диалогов, отклик кнопок и индикатор "
+        "запуска. Их можно выключить в «Настройки → Вид».\n"
+        "— Архив версии Python распаковывается в папку настроек и может "
+        "использовать свой исполняемый файл или свой Lib.\n"
         "— Невидимые символы подсвечиваются цветом, а не заменяются точками.\n"
         "— Вместо управления жестами телефона — меню, вкладки и горячие "
         "клавиши."),

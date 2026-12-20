@@ -1,16 +1,20 @@
+import io
 import os
 import re
 import sys
+import tarfile
 import tempfile
 import time
 import tkinter as tk
+import zipfile
 
 sys.path.insert(0, os.path.dirname(__file__))
 TMP_CONFIG = tempfile.mkdtemp(prefix="pyide_test_config_")
 os.environ["PYIDE_CONFIG_DIR"] = TMP_CONFIG
 
-from pyide import __version__, fonts, i18n, linter, updater
+from pyide import __version__, animations, fonts, i18n, linter, pyarchive, updater
 from pyide.app import IDE
+from pyide import runner as runner_mod
 from pyide.config import Config, DEFAULTS
 from pyide.formatter import format_code
 from pyide.highlighter import tokenize
@@ -130,10 +134,75 @@ def test_i18n():
         assert pe == pr, (key, pe, pr)
 
 
+def test_animations():
+    assert animations.blend("#000000", "#FFFFFF", 0.0) == "#000000"
+    assert animations.blend("#000000", "#FFFFFF", 1.0) == "#FFFFFF"
+    assert animations.blend("#123456", "#123456", 0.5) == "#123456"
+    assert animations.blend("bad", "#FFFFFF", 0.5) == "bad"
+    assert animations.contrast_text("#FFFFFF") == "#101010"
+    assert animations.contrast_text("#000000") == "#FFFFFF"
+    assert animations.SPINNER_FRAMES
+    for frame in animations.SPINNER_FRAMES:
+        assert frame and frame.isascii()
+
+
+def test_pyarchive():
+    pyarchive.remove()
+    assert pyarchive.load() is None
+    work = tempfile.mkdtemp()
+    top = "Python-3.12.1"
+    exe_name = "python.exe" if os.name == "nt" else "bin/python3"
+    zip_path = os.path.join(work, "python-3.12.1-portable.zip")
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr(top + "/" + exe_name, "dummy")
+        zf.writestr(top + "/Lib/os.py", "# stdlib\n")
+        zf.writestr("../evil.txt", "blocked")
+    meta = pyarchive.apply(zip_path)
+    assert meta["name"] == "python-3.12.1-portable.zip"
+    assert meta["version"] == "3.12.1", meta
+    assert os.path.normpath(meta["python"]) == os.path.normpath(
+        top + "/" + exe_name), meta
+    assert not os.path.exists(os.path.join(os.path.dirname(pyarchive.storage_dir()),
+                                           "evil.txt"))
+    loaded = pyarchive.load()
+    assert loaded is not None and loaded["name"] == meta["name"]
+    exe = pyarchive.executable_path(loaded)
+    assert exe and os.path.isfile(exe)
+    assert runner_mod.python_cmd() == [exe]
+    assert pyarchive.active_libs() == []
+
+    tar_path = os.path.join(work, "Python-3.11.9.tgz")
+    with tarfile.open(tar_path, "w:gz") as tf:
+        data = b"# stdlib\n"
+        info = tarfile.TarInfo("Python-3.11.9/Lib/json.py")
+        info.size = len(data)
+        tf.addfile(info, io.BytesIO(data))
+    meta2 = pyarchive.apply(tar_path)
+    assert meta2["version"] == "3.11.9", meta2
+    assert meta2["python"] == "", meta2
+    assert meta2["libs"] and meta2["libs"][0].endswith("Lib"), meta2
+    assert runner_mod.python_cmd() == runner_mod.system_python_cmd()
+    env = runner_mod.python_env()
+    assert meta2["libs"][0] in env["PYTHONPATH"].split(os.pathsep)
+
+    bad = os.path.join(work, "notes.txt")
+    with open(bad, "w", encoding="utf-8") as f:
+        f.write("x")
+    try:
+        pyarchive.apply(bad)
+        raise AssertionError("bad archive accepted")
+    except ValueError:
+        pass
+    pyarchive.remove()
+    assert pyarchive.load() is None
+    assert not os.path.isdir(pyarchive.storage_dir())
+
+
 def test_config():
     path = os.path.join(tempfile.mkdtemp(), "settings.json")
     cfg = Config(path)
     assert cfg.get("theme") == DEFAULTS["theme"]
+    assert cfg.get("animations") is True
     cfg.set("theme", "dracula")
     cfg.set("font_size", 16)
     cfg.set("line_numbers", False)
@@ -281,6 +350,14 @@ def test_gui():
     ide = IDE(root, cfg)
     root.update()
 
+    # toolbar, spinner label, animations switch
+    assert ide.toolbar is not None
+    assert "run" in ide.toolbar_buttons and "stop" in ide.toolbar_buttons
+    assert ide.lbl_spin is not None
+    ide.set_option("animations", False)
+    assert cfg.get("animations") is False
+    ide.set_option("animations", True)
+
     tab = ide.current
     assert tab is not None and tab in ide.tabs
     tab.code.insert("1.0", "def foo():\n    return 1\n")
@@ -368,7 +445,7 @@ def test_gui():
     run_path = os.path.join(work, "run.py")
     with open(run_path, "w", encoding="utf-8") as f:
         f.write('print("from-editor")\n')
-    run_tab = ide.open_path(run_path)
+    ide.open_path(run_path)
     ide.run_script()
     output = ide.panels["output"]
     def finished():
@@ -430,6 +507,28 @@ def test_gui():
     ide.show_about()
     root.update()
 
+    # Python version archive through the app
+    pyarchive.remove()
+    work_arch = tempfile.mkdtemp()
+    arch_top = "Python-3.12.1"
+    arch_exe = "python.exe" if os.name == "nt" else "bin/python3"
+    arch_zip = os.path.join(work_arch, "python-3.12.1.zip")
+    with zipfile.ZipFile(arch_zip, "w") as zf:
+        zf.writestr(arch_top + "/" + arch_exe, "dummy")
+        zf.writestr(arch_top + "/Lib/os.py", "# stdlib\n")
+    ide.start_py_archive(arch_zip)
+    assert wait_for(lambda: pyarchive.load() is not None, root=root), \
+        "archive was not applied"
+    assert pyarchive.load()["version"] == "3.12.1"
+    ide.show_settings()
+    root.update()
+    assert ide.settings_dialog is not None
+    ide.settings_dialog.destroy()
+    ide.remove_py_archive()
+    assert pyarchive.load() is None
+    ide.show_about()
+    root.update()
+
     # lint label and menu action
     ide.select_tab(opened)
     opened.set_text("print(undefined_name)\n")
@@ -454,9 +553,9 @@ def test_gui():
 
 def main():
     tests = [
-        test_tokenize, test_themes, test_fonts, test_updater, test_i18n,
-        test_config, test_formatter, test_runner, test_repl, test_terminal,
-        test_linter, test_gui,
+        test_tokenize, test_themes, test_fonts, test_animations, test_updater,
+        test_i18n, test_pyarchive, test_config, test_formatter, test_runner,
+        test_repl, test_terminal, test_linter, test_gui,
     ]
     for test in tests:
         test()

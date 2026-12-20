@@ -5,13 +5,13 @@ import subprocess
 import sys
 import tempfile
 
-from .runner import creation_flags, python_cmd
+from .runner import creation_flags, system_python_cmd
 
 
 def pyflakes_available():
     if getattr(sys, "frozen", False):
         # In a frozen build we call the system Python, so just try it.
-        return python_cmd() is not None
+        return system_python_cmd() is not None
     return importlib.util.find_spec("pyflakes") is not None
 
 
@@ -21,7 +21,7 @@ def run_pyflakes(source, display_name="script.py"):
     Returns (installed, lines). lines is [] for no issues, a list of
     "line:col: message" strings, or ["error: ..."] when pyflakes fails.
     """
-    py = python_cmd()
+    py = system_python_cmd()
     if py is None or not pyflakes_available():
         return False, []
     fd, path = tempfile.mkstemp(suffix=".py", prefix="pyide_lint_")

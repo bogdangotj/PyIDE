@@ -1,11 +1,9 @@
 """Dialogs for PyIDE Desktop."""
 import platform
-import sys
 import tkinter as tk
-import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
 
-from . import __version__, fonts, help_text
+from . import __version__, animations, fonts, help_text, pyarchive
 from .config import ENCODINGS
 from .themes import NAME_KEYS, ORDER
 
@@ -100,6 +98,7 @@ class _Dialog(tk.Toplevel):
         self.protocol("WM_DELETE_WINDOW", self.destroy)
         self.bind("<Escape>", lambda e: self.destroy())
         self._small = max(8, app.font_size - 1)
+        animations.fade_window(self, app, slide=10)
 
     def make_label(self, parent, text, hint=False):
         theme = self.theme
@@ -119,11 +118,16 @@ class _Dialog(tk.Toplevel):
 
     def make_button(self, parent, text, command):
         theme = self.theme
-        return tk.Button(
+        button = tk.Button(
             parent, text=text, command=command, bg=theme.button_bg,
             fg=theme.button_text, activebackground=theme.toolbar,
             activeforeground=theme.button_text, relief="flat", bd=0,
-            padx=10, pady=4, highlightthickness=0, cursor="hand2")
+            padx=10, pady=4, highlightthickness=0, cursor="hand2",
+            font=(self.app.font_family, self._small))
+        animations.HoverColor(button, self.app, theme.button_bg,
+                              theme.toolbar, theme.button_text,
+                              theme.button_text)
+        return button
 
     def make_check(self, parent, text, var, command=None):
         theme = self.theme
@@ -379,6 +383,8 @@ class SettingsDialog(_Dialog):
             return spin
 
         self._add_row(t("fontSize"), make_spin, "appearance 8-36")
+        self._add_check("animations", "animations",
+                        "appearance transitions " + t("animationsHint"))
 
         # Editor
         self._add_section(t("secEditor"))
@@ -410,6 +416,8 @@ class SettingsDialog(_Dialog):
         # Run
         self._add_section(t("secRun"))
         self._add_check("autosave", "autosave", "run")
+        self._add_block(t("pyArchive"), self._make_archive_control,
+                        "run python archive версия version запуск")
 
         # Updates
         self._add_section(t("secUpdates"))
@@ -421,6 +429,54 @@ class SettingsDialog(_Dialog):
 
     def _check_updates(self):
         self.app.check_updates()
+
+    def _make_archive_control(self, parent):
+        theme = self.theme
+        t = self.t
+        box = tk.Frame(parent, bg=theme.panel)
+        meta = pyarchive.load()
+        if meta:
+            status = t("pyArchiveCurrent", name=meta.get("name", ""))
+            if meta.get("version"):
+                status += " (" + t("pyArchivePython",
+                                    ver=meta["version"]) + ")"
+        else:
+            status = t("pyArchiveNone", ver=platform.python_version())
+        info = tk.Label(
+            box, text=status, bg=theme.panel, fg=theme.label_text,
+            font=(self.app.font_family, self._small), justify=tk.RIGHT,
+            anchor="e", wraplength=360)
+        info.pack(anchor="e")
+        hint = tk.Label(
+            box, text=t("pyArchiveHint"), bg=theme.panel, fg=theme.hint,
+            font=(self.app.font_family, max(8, self._small - 1)),
+            justify=tk.RIGHT, anchor="e", wraplength=360)
+        hint.pack(anchor="e", pady=(2, 4))
+        buttons = tk.Frame(box, bg=theme.panel)
+        buttons.pack(anchor="e")
+        pick = self.make_button(buttons, t("pickPyArchive"),
+                                self._pick_py_archive)
+        pick.pack(side=tk.LEFT)
+        if meta:
+            remove = self.make_button(buttons, t("remove"),
+                                      self._remove_py_archive)
+            remove.pack(side=tk.LEFT, padx=(6, 0))
+        return box
+
+    def _pick_py_archive(self):
+        path = filedialog.askopenfilename(
+            parent=self, title=self.t("pyArchiveTitle"),
+            filetypes=[
+                (self.t("pyArchiveFileTypes"),
+                 "*.tar.gz *.tgz *.tar.xz *.txz *.tar.bz2 *.zip"),
+                (self.t("allFiles"), "*.*")])
+        if not path:
+            return
+        self.note.configure(text=self.t("pyArchiveUnpacking"))
+        self.app.start_py_archive(path)
+
+    def _remove_py_archive(self):
+        self.app.remove_py_archive()
 
     def _pick_custom_font(self):
         path = filedialog.askopenfilename(
@@ -450,6 +506,14 @@ class SettingsDialog(_Dialog):
         self.make_label(frame, label_text).pack(side=tk.LEFT)
         widget = factory(frame)
         widget.pack(side=tk.RIGHT)
+        self.items.append(("row", frame, (label_text + " " + extra).lower(),
+                           self.section_index))
+
+    def _add_block(self, label_text, factory, extra=""):
+        frame = tk.Frame(self.body, bg=self.theme.panel)
+        self.make_label(frame, label_text).pack(anchor="w", pady=(0, 2))
+        widget = factory(frame)
+        widget.pack(fill=tk.X)
         self.items.append(("row", frame, (label_text + " " + extra).lower(),
                            self.section_index))
 
@@ -667,7 +731,6 @@ class AboutDialog(_Dialog):
     def __init__(self, app):
         super().__init__(app, app.t("aboutTitle"))
         t = self.t
-        pad = {"padx": 16}
         frame = tk.Frame(self, bg=self.theme.panel)
         frame.pack(fill=tk.BOTH, expand=True, padx=16, pady=16)
         self.frame = frame
@@ -681,9 +744,17 @@ class AboutDialog(_Dialog):
         rows = [
             (t("aboutVersion"), __version__),
             (t("aboutPython"), platform.python_version()),
+        ]
+        meta = pyarchive.load()
+        if meta:
+            desc = meta.get("name", "")
+            if meta.get("version"):
+                desc += " (" + t("pyArchivePython", ver=meta["version"]) + ")"
+            rows.append((t("aboutPyArchive"), desc))
+        rows.extend([
             (t("aboutTk"), str(app.root.tk.call("info", "patchlevel"))),
             (t("aboutPlatform"), platform.system() + " " + platform.release()),
-        ]
+        ])
         for name, value in rows:
             row = tk.Frame(frame, bg=self.theme.panel)
             row.pack(fill=tk.X, pady=2)

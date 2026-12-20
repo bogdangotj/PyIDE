@@ -3,12 +3,11 @@ import os
 import queue
 import re
 import subprocess
-import sys
 import threading
 import tkinter as tk
 from tkinter import messagebox
 
-from .runner import PythonRepl, creation_flags, python_cmd
+from .runner import PythonRepl, creation_flags, python_cmd, python_env
 from .terminal import TerminalSession
 
 
@@ -346,7 +345,7 @@ class PipPanel(_Panel):
                 proc = subprocess.Popen(
                     cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, bufsize=1, encoding="utf-8", errors="replace",
-                    creationflags=creation_flags())
+                    creationflags=creation_flags(), env=python_env())
                 self.proc = proc
                 for line in proc.stdout:
                     self.queue.put(("line", line.rstrip("\r\n")))
@@ -391,7 +390,8 @@ class PipPanel(_Panel):
                 p1 = subprocess.run(
                     py + ["-m", "pip", "--version"], stdout=subprocess.PIPE,
                     stderr=subprocess.STDOUT, text=True, encoding="utf-8",
-                    errors="replace", creationflags=creation_flags())
+                    errors="replace", creationflags=creation_flags(),
+                    env=python_env())
                 out1 = p1.stdout or ""
                 m = re.search(r"pip (\S+)", out1)
                 current = m.group(1) if m else ""
@@ -399,7 +399,7 @@ class PipPanel(_Panel):
                     py + ["-m", "pip", "index", "versions", "pip"],
                     stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                     text=True, encoding="utf-8", errors="replace",
-                    creationflags=creation_flags())
+                    creationflags=creation_flags(), env=python_env())
                 out2 = p2.stdout or ""
                 m2 = re.search(r"^pip\s*\(([^)]+)\)", out2, re.M)
                 if not current or not m2:
