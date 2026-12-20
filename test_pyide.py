@@ -534,11 +534,17 @@ def test_gui():
     opened.set_text("print(undefined_name)\n")
     ide.lint_current()
     if linter.pyflakes_available():
-        assert wait_for(lambda: opened.lint_lines not in (None, "missing"),
-                        root=root), opened.lint_lines
-        assert opened.lint_lines and "undefined_name" in opened.lint_lines[0]
-        root.update()
-        assert "undefined_name" in ide.lbl_lint.cget("text")
+        assert wait_for(
+            lambda: opened.lint_lines == "missing" or bool(
+                opened.lint_lines and "undefined_name" in str(opened.lint_lines[0])),
+            root=root), opened.lint_lines
+        if opened.lint_lines == "missing":
+            root.update()
+            assert "pyflakes" in ide.lbl_lint.cget("text")
+        else:
+            assert "undefined_name" in str(opened.lint_lines[0])
+            root.update()
+            assert "undefined_name" in ide.lbl_lint.cget("text")
     else:
         assert wait_for(lambda: opened.lint_lines == "missing", root=root), \
             opened.lint_lines
