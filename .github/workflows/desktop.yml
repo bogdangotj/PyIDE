@@ -71,18 +71,19 @@ jobs:
 
       - name: Prepare release files
         run: |
-          cp release/PyIDE-Desktop-Windows/PyIDE.exe release/PyIDE-Desktop-Windows.exe
-          cp release/PyIDE-Desktop-Linux/PyIDE release/PyIDE-Desktop-Linux
-          chmod +x release/PyIDE-Desktop-Linux
-          ls -l release
+          mkdir -p files
+          cp release/PyIDE-Desktop-Windows/PyIDE.exe files/PyIDE-Desktop-Windows.exe
+          cp release/PyIDE-Desktop-Linux/PyIDE files/PyIDE-Desktop-Linux
+          chmod +x files/PyIDE-Desktop-Linux
+          ls -l files
 
       - uses: softprops/action-gh-release@v2
         with:
           name: PyIDE Desktop ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
           files: |
-            release/PyIDE-Desktop-Windows.exe
-            release/PyIDE-Desktop-Linux
+            files/PyIDE-Desktop-Windows.exe
+            files/PyIDE-Desktop-Linux
           body: |
             PyIDE Desktop ${{ github.ref_name }}
 
