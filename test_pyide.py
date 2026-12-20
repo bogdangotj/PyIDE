@@ -1,14 +1,22 @@
 import os
+import re
 import sys
 import tempfile
 import time
 import tkinter as tk
 
 sys.path.insert(0, os.path.dirname(__file__))
+TMP_CONFIG = tempfile.mkdtemp(prefix="pyide_test_config_")
+os.environ["PYIDE_CONFIG_DIR"] = TMP_CONFIG
 
+from pyide import __version__, i18n, linter
 from pyide.app import IDE
+from pyide.config import Config, DEFAULTS
+from pyide.formatter import format_code
 from pyide.highlighter import tokenize
-from pyide.runner import PythonRunner
+from pyide.runner import PythonRepl, PythonRunner
+from pyide.terminal import TerminalSession
+from pyide.themes import NAME_KEYS, ORDER, THEMES
 
 
 def test_tokenize():
@@ -26,9 +34,84 @@ def test_tokenize():
     assert ("string", '"a # not comment"') in found, found
     assert ("number", "42") in found, found
     assert ("keyword", "return") in found, found
-    # '#' inside the string must not open a comment token
     assert not any(tag == "comment" and "not comment" in src[s:e]
                    for s, e, tag in toks), found
+
+
+def test_themes():
+    assert len(THEMES) == 11 and len(ORDER) == 11
+    assert set(ORDER) == set(THEMES)
+    assert set(ORDER) == set(NAME_KEYS)
+    for key, theme in THEMES.items():
+        assert theme.key == key
+        for attr in ("bg", "toolbar", "panel", "text", "hint", "keyword",
+                     "string", "comment", "accent", "output_bg",
+                     "output_text", "selection", "builtin"):
+            value = getattr(theme, attr)
+            assert re.match(r"^#[0-9A-Fa-f]{6}$", value), (key, attr, value)
+    for key in ORDER:
+        assert NAME_KEYS[key] in i18n.EN
+        assert NAME_KEYS[key] in i18n.RU
+
+
+def test_i18n():
+    assert set(i18n.EN) == set(i18n.RU)
+    en = i18n.Translator("en")
+    ru = i18n.Translator("ru")
+    assert en.t("run") == "Run"
+    assert ru.t("run") == "Запуск"
+    assert en.t("saved", name="x.py") == "Saved x.py"
+    assert "x.py" in ru.t("saved", name="x.py")
+    # every literal t("key") call in the package must exist in both tables
+    pkg = os.path.join(os.path.dirname(__file__), "pyide")
+    used = set()
+    for name in os.listdir(pkg):
+        if not name.endswith(".py"):
+            continue
+        with open(os.path.join(pkg, name), encoding="utf-8") as f:
+            src = f.read()
+        used.update(re.findall(r'\.t\("([A-Za-z0-9_]+)"', src))
+        used.update(re.findall(r'\bt\("([A-Za-z0-9_]+)"', src))
+    missing = used - set(i18n.EN)
+    assert not missing, missing
+    # placeholder names must match between EN and RU
+    for key in i18n.EN:
+        pe = set(re.findall(r"\{(\w+)\}", i18n.EN[key]))
+        pr = set(re.findall(r"\{(\w+)\}", i18n.RU[key]))
+        assert pe == pr, (key, pe, pr)
+
+
+def test_config():
+    path = os.path.join(tempfile.mkdtemp(), "settings.json")
+    cfg = Config(path)
+    assert cfg.get("theme") == DEFAULTS["theme"]
+    cfg.set("theme", "dracula")
+    cfg.set("font_size", 16)
+    cfg.set("line_numbers", False)
+    cfg2 = Config(path)
+    assert cfg2.get("theme") == "dracula"
+    assert cfg2.get("font_size") == 16
+    assert cfg2.get("line_numbers") is False
+    with open(path, "w", encoding="utf-8") as f:
+        f.write('{"theme": "nope", "font_size": 999, "encoding": "latin-1", '
+                '"line_numbers": "yes"}')
+    cfg3 = Config(path)
+    assert cfg3.get("theme") == "dark"
+    assert cfg3.get("font_size") == 11
+    assert cfg3.get("encoding") == "utf-8"
+    assert cfg3.get("line_numbers") is True
+
+
+def test_formatter():
+    src = "def f():\n  x = 1\n   \n  if x:\n      return x\n  return 0\n"
+    expected = ("def f():\n    x = 1\n\n    if x:\n        return x\n"
+                "    return 0\n")
+    assert format_code(src) == expected, repr(format_code(src))
+    assert format_code("") == ""
+    assert format_code("x = (1 +\n     2)\n") == "x = (1 +\n     2)\n"
+    assert format_code("a = 1  \n\n\n") == "a = 1\n"
+    # broken code does not raise
+    assert format_code("def (:\n  pass") is not None
 
 
 def test_runner():
@@ -55,22 +138,263 @@ def test_runner():
     assert "hello world" in "\n".join(out), out
 
 
-def test_gui_builds():
+def test_repl():
+    repl = PythonRepl()
+    assert repl.start()
+    repl.send("x = 5")
+    repl.send("x * 2")
+    out = []
+    deadline = time.time() + 10
+    dones = 0
+    while time.time() < deadline and dones < 2:
+        try:
+            kind, payload = repl.queue.get(timeout=0.2)
+        except Exception:
+            continue
+        if kind == "out":
+            out.append(payload)
+        else:
+            dones += 1
+    repl.stop()
+    assert dones == 2, (dones, out)
+    assert "10" in out, out
+
+
+def test_terminal():
+    root_dir = tempfile.mkdtemp()
+    s = TerminalSession(cwd=root_dir)
+    clear, out = s.execute("echo hello world")
+    assert not clear and out == "hello world", out
+    s.execute("mkdir sub")
+    assert os.path.isdir(os.path.join(root_dir, "sub"))
+    s.execute("touch a.txt")
+    assert os.path.isfile(os.path.join(root_dir, "a.txt"))
+    with open(os.path.join(root_dir, "a.txt"), "w", encoding="utf-8") as f:
+        f.write("привет\n")
+    _, out = s.execute("cat a.txt")
+    assert out == "привет", out
+    _, out = s.execute("ls")
+    assert "a.txt" in out and "sub/" in out, out
+    s.execute("cd sub")
+    assert os.path.samefile(s.cwd, os.path.join(root_dir, "sub"))
+    s.execute("cd ..")
+    _, out = s.execute("cat missing.txt")
+    assert out  # error text
+    _, out = s.execute("rm sub")
+    assert out  # needs -r
+    s.execute("rm -r sub")
+    assert not os.path.exists(os.path.join(root_dir, "sub"))
+    s.execute("rm a.txt")
+    assert not os.path.exists(os.path.join(root_dir, "a.txt"))
+    _, out = s.execute("pypip status")
+    assert "pip" in out.lower()
+    _, out = s.execute("python --version")
+    assert "python" in out.lower(), out
+    clear, out = s.execute("clear")
+    assert clear and out == ""
+
+
+def test_linter():
+    installed, lines = linter.run_pyflakes("x = 1\n")
+    if not installed:
+        assert lines == []
+        print("  (pyflakes is not installed: linter checks skipped)")
+        return
+    assert installed is True
+    assert lines == [], lines
+    installed, lines = linter.run_pyflakes("print(missing_name)\n")
+    assert installed is True
+    assert lines, lines
+    assert "missing_name" in lines[0], lines
+    assert "pyide_lint_" not in lines[0], lines
+
+
+def wait_for(predicate, timeout=8, root=None):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if root is not None:
+            root.update()
+        if predicate():
+            return True
+        time.sleep(0.05)
+    if root is not None:
+        root.update()
+    return predicate()
+
+
+def test_gui():
+    cfg = Config(os.path.join(tempfile.mkdtemp(), "gui_settings.json"))
     root = tk.Tk()
     root.withdraw()
-    ide = IDE(root)
-    ide.code.insert("1.0", "def foo():\n    return 1\n")
-    root.update_idletasks()
-    ide.highlight()
-    ide.dirty = False
+    ide = IDE(root, cfg)
+    root.update()
+
+    tab = ide.current
+    assert tab is not None and tab in ide.tabs
+    tab.code.insert("1.0", "def foo():\n    return 1\n")
+    root.update()
+    assert tab.dirty
+    tab.highlight()
+    assert "keyword" in tab.code.tag_names("1.0")
+    ide.on_cursor(tab)
+    assert "1" in ide.lbl_pos.cget("text")
+
+    # autocomplete
+    ide.new_file()
+    tab2 = ide.current
+    tab2.code.insert("1.0", "pri")
+    tab2.code.mark_set("insert", "1.3")
+    tab2._update_autocomplete()
+    assert "print" in tab2._ac_candidates, tab2._ac_candidates
+    assert tab2._ac_candidates[0] == "print"
+    tab2._ac_accept()
+    assert tab2.get_text() == "print", repr(tab2.get_text())
+
+    # auto-pairs
+    ide.new_file()
+    tab3 = ide.current
+
+    class Ev:
+        char = "("
+        keysym = "parenleft"
+
+    tab3._on_key_press(Ev)
+    assert tab3.get_text() == "()", repr(tab3.get_text())
+    assert tab3.code.index("insert") == "1.1"
+
+    # files: open, save, find, replace, format
+    work = tempfile.mkdtemp()
+    src_path = os.path.join(work, "sample.py")
+    with open(src_path, "w", encoding="utf-8") as f:
+        f.write("a = 1\nb = a + 1\n")
+    opened = ide.open_path(src_path)
+    assert opened is not None and opened.get_text() == "a = 1\nb = a + 1\n"
+    opened.code.mark_set("insert", "1.0")
+    assert opened.find("a", case_sensitive=True, forward=True)
+    n = opened.replace_all("a", "value")
+    assert n == 2, n
+    assert opened.get_text() == "value = 1\nb = value + 1\n"
+    out_path = os.path.join(work, "out.py")
+    assert ide.save_tab(opened, out_path)
+    assert opened.path == out_path and not opened.dirty
+    with open(out_path, encoding="utf-8") as f:
+        assert f.read() == "value = 1\nb = value + 1\n"
+    opened.set_text("def f():\n  return 2\n")
+    ide.format_current()
+    assert opened.get_text() == "def f():\n    return 2\n"
+
+    # themes, fonts, options
+    ide.set_theme("light")
+    assert ide.theme.key == "light"
+    assert tab.code.cget("background") == "#FDFDFD"
+    ide.set_theme("dracula")
+    ide.set_font_size(14)
+    assert ide.font_size == 14
+    ide.set_option("line_numbers", False)
+    ide.set_option("line_num_pos", "right")
+    ide.set_option("line_numbers", True)
+    ide.set_option("show_invisible", True)
+    ide.set_option("show_invisible", False)
+    root.update()
+
+    # panels
+    for name in ("terminal", "python", "pip", "output"):
+        ide.show_panel(name)
+        assert ide.active_panel == name
+    root.update()
+
+    # terminal panel works end to end
+    term = ide.panels["terminal"]
+    ide.show_panel("terminal")
+    term.entry.insert(0, "echo panel-test")
+    term._submit()
+    assert wait_for(lambda: "panel-test" in term.text.get("1.0", "end"),
+                    root=root), term.text.get("1.0", "end")
+    ide.show_panel("output")
+
+    # run a script from the editor
+    run_path = os.path.join(work, "run.py")
+    with open(run_path, "w", encoding="utf-8") as f:
+        f.write('print("from-editor")\n')
+    run_tab = ide.open_path(run_path)
+    ide.run_script()
+    output = ide.panels["output"]
+    def finished():
+        text = output.get_text()
+        return "exit code 0" in text or "код выхода 0" in text
+
+    assert wait_for(finished, root=root), output.get_text()
+    assert "from-editor" in output.get_text()
+
+    # dialogs
+    ide.show_find()
+    assert ide.find_dialog is not None
+    ide.find_dialog.find_entry.insert(0, "from")
+    ide.find_dialog.find_next()
+    ide.find_dialog.destroy()
+    ide.show_goto()
+    ide.goto_dialog.line_entry.insert(0, "1")
+    ide.goto_dialog.col_entry.insert(0, "2")
+    ide.goto_dialog._go()
+    ide.show_settings()
+    settings = ide.settings_dialog
+    assert settings is not None
+    settings.search.insert(0, "тема")
+    settings._filter()
+    settings.search.delete(0, tk.END)
+    settings.search.insert(0, "zzzz-nothing")
+    settings._filter()
+    settings.destroy()
+    ide.show_help()
+    help_dialog = ide.help_dialog
+    assert help_dialog is not None
+    help_dialog.search.insert(0, "pip")
+    help_dialog._on_search()
+    assert help_dialog.results, "help search found nothing for 'pip'"
+    first_index = help_dialog.results[0][0]
+    help_dialog.listbox.selection_clear(0, tk.END)
+    help_dialog.listbox.selection_set(0)
+    help_dialog._on_select()
+    assert help_dialog._current == first_index
+    help_dialog.search.delete(0, tk.END)
+    help_dialog._on_search()
+    assert not help_dialog.results
+    help_dialog.destroy()
+    ide.show_about()
+    root.update()
+
+    # lint label and menu action
+    ide.select_tab(opened)
+    opened.set_text("print(undefined_name)\n")
+    ide.lint_current()
+    if linter.pyflakes_available():
+        assert wait_for(lambda: opened.lint_lines not in (None, "missing"),
+                        root=root), opened.lint_lines
+        assert opened.lint_lines and "undefined_name" in opened.lint_lines[0]
+        root.update()
+        assert "undefined_name" in ide.lbl_lint.cget("text")
+    else:
+        assert wait_for(lambda: opened.lint_lines == "missing", root=root), \
+            opened.lint_lines
+        root.update()
+        assert "pyflakes" in ide.lbl_lint.cget("text")
+
+    # close without prompts
+    for tb in list(ide.tabs):
+        tb.dirty = False
     ide.close()
 
 
+def main():
+    tests = [
+        test_tokenize, test_themes, test_i18n, test_config, test_formatter,
+        test_runner, test_repl, test_terminal, test_linter, test_gui,
+    ]
+    for test in tests:
+        test()
+        print(test.__name__ + ": ok")
+    print("ALL TESTS PASSED (PyIDE Desktop " + __version__ + ")")
+
+
 if __name__ == "__main__":
-    test_tokenize()
-    print("tokenize: ok")
-    test_runner()
-    print("runner: ok")
-    test_gui_builds()
-    print("gui build: ok")
-    print("ALL TESTS PASSED")
+    main()

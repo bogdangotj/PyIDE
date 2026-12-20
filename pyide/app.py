@@ -1,312 +1,800 @@
-"""Tkinter GUI for PyIDE."""
+"""Main window of PyIDE Desktop."""
 import os
 import queue
 import tempfile
+import threading
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import filedialog, messagebox
 
-from .highlighter import configure_tags, highlight_widget
+from . import __version__, i18n, linter
+from .config import Config
+from .dialogs import (AboutDialog, FindDialog, GotoDialog, HelpDialog,
+                     LintDialog, SettingsDialog)
+from .editor import EditorTab
+from .formatter import format_code
 from .runner import PythonRunner
+from .themes import NAME_KEYS, THEMES, by_key
+from .widgets import OutputPanel, PipPanel, PythonPanel, TerminalPanel
 
-FONT = ("Consolas", 11)
+FONT_CANDIDATES = [
+    "JetBrains Mono", "Cascadia Code", "Fira Code", "Source Code Pro",
+    "IBM Plex Mono", "Ubuntu Mono", "Roboto Mono", "Consolas",
+    "DejaVu Sans Mono", "Liberation Mono", "Courier New", "Menlo", "Monaco",
+]
+PANELS = ("output", "terminal", "python", "pip")
 
 
 class IDE:
-    def __init__(self, root):
+    def __init__(self, root, config=None):
         self.root = root
-        self.path = None
-        self.dirty = False
+        self.config = config or Config()
+        self.lang = i18n.resolve_language(self.config.get("language"))
+        self.tr = i18n.set_language(self.lang)
+        self.t = self.tr.t
+        self.theme = by_key(self.config.get("theme"))
+        self._all_fonts = set(tkfont.families(root))
+        self.font_family = self._pick_font(self.config.get("font"))
+        self.font_size = int(self.config.get("font_size") or 11)
+        self.tabs = []
+        self.current = None
+        self.tab_widgets = {}
         self.runner = PythonRunner()
-        self._highlight_job = None
+        self._work_queue = queue.Queue()
+        self.running_tab = None
+        self.find_dialog = None
+        self.goto_dialog = None
+        self.settings_dialog = None
+        self.help_dialog = None
+        self._flash_job = None
+        self._last_dir = None
 
-        root.title("PyIDE")
-        root.geometry("1000x700")
-        root.minsize(640, 420)
-        self._build_menu()
-        self._build_ui()
+        root.title("PyIDE Desktop")
+        root.geometry("1100x760")
+        root.minsize(720, 480)
+        self._build_layout()
+        self.apply_theme()
         self._bind_keys()
         root.protocol("WM_DELETE_WINDOW", self.close)
+        self.new_file()
+        self._poll_runner()
+        self._poll_work()
 
-        self._update_title()
-        self._schedule_highlight()
-        self._update_line_numbers()
-        self._poll_output()
+    # ---------- fonts ----------
+    def _pick_font(self, preferred):
+        if preferred and preferred in self._all_fonts:
+            return preferred
+        for name in FONT_CANDIDATES:
+            if name in self._all_fonts:
+                return name
+        return "TkFixedFont"
+
+    def available_fonts(self):
+        fonts = [name for name in FONT_CANDIDATES if name in self._all_fonts]
+        return fonts or ["TkFixedFont"]
 
     # ---------- layout ----------
+    def _build_layout(self):
+        theme = self.theme
+        self.statusbar = tk.Frame(self.root, bg=theme.toolbar)
+        self.statusbar.pack(side=tk.BOTTOM, fill=tk.X)
+        self.lbl_pos = tk.Label(self.statusbar, text="", anchor="w")
+        self.lbl_pos.pack(side=tk.LEFT, padx=8, pady=2)
+        self.lbl_msg = tk.Label(self.statusbar, text="", anchor="w")
+        self.lbl_msg.pack(side=tk.LEFT, padx=8, pady=2)
+        self.lbl_lint = tk.Label(self.statusbar, text="", anchor="e",
+                                 cursor="hand2")
+        self.lbl_lint.pack(side=tk.RIGHT, padx=8, pady=2)
+        self.lbl_lint.bind("<Button-1>", lambda e: self.show_lint_results())
+
+        self.paned = tk.PanedWindow(self.root, orient=tk.VERTICAL,
+                                    sashwidth=5, bd=0, sashrelief=tk.FLAT)
+        self.paned.pack(fill=tk.BOTH, expand=True)
+
+        self.top = tk.Frame(self.paned, bg=theme.bg)
+        self.tabbar = tk.Frame(self.top, bg=theme.toolbar)
+        self.tabbar.pack(fill=tk.X)
+        self.editor_host = tk.Frame(self.top, bg=theme.bg)
+        self.editor_host.pack(fill=tk.BOTH, expand=True)
+        self.paned.add(self.top, stretch="always", minsize=180)
+
+        self.bottom = tk.Frame(self.paned, bg=theme.panel)
+        self.bottom_nav = tk.Frame(self.bottom, bg=theme.toolbar)
+        self.bottom_nav.pack(fill=tk.X)
+        self.panel_keys = {
+            "output": "panelOutput",
+            "terminal": "panelTerminal",
+            "python": "panelPython",
+            "pip": "panelPip",
+        }
+        self.panel_buttons = {}
+        for name in PANELS:
+            button = tk.Button(
+                self.bottom_nav, text=self.t(self.panel_keys[name]),
+                command=lambda n=name: self.show_panel(n), relief="flat",
+                bd=0, padx=12, pady=4, highlightthickness=0, cursor="hand2")
+            button.pack(side=tk.LEFT)
+            self.panel_buttons[name] = button
+        self.bottom_host = tk.Frame(self.bottom, bg=theme.panel)
+        self.bottom_host.pack(fill=tk.BOTH, expand=True)
+        self.panels = {
+            "output": OutputPanel(self.bottom_host, self.t),
+            "terminal": TerminalPanel(self.bottom_host, self.t),
+            "python": PythonPanel(self.bottom_host, self.t),
+            "pip": PipPanel(self.bottom_host, self.t),
+        }
+        self.panels["output"].on_send = self._send_stdin
+        self.paned.add(self.bottom, minsize=120)
+        self.active_panel = "output"
+        self._show_panel_only("output")
+
+    def _show_panel_only(self, name):
+        for key, panel in self.panels.items():
+            panel.pack_forget()
+            if key == name:
+                panel.pack(fill=tk.BOTH, expand=True)
+        self.active_panel = name
+        self._style_nav_buttons()
+
+    def _style_nav_buttons(self):
+        theme = self.theme
+        for name, button in self.panel_buttons.items():
+            active = name == self.active_panel
+            button.configure(
+                bg=theme.bg if active else theme.toolbar,
+                fg=theme.accent if active else theme.label_text,
+                activebackground=theme.bg,
+                activeforeground=theme.accent,
+                font=(self.font_family, max(8, self.font_size - 1),
+                      "bold" if active else "normal"))
+
+    def show_panel(self, name):
+        self._show_panel_only(name)
+
+    # ---------- menu ----------
     def _build_menu(self):
-        menubar = tk.Menu(self.root)
-        filemenu = tk.Menu(menubar, tearoff=0)
-        filemenu.add_command(label="New", accelerator="Ctrl+N", command=self.new_file)
-        filemenu.add_command(label="Open...", accelerator="Ctrl+O", command=self.open_file)
-        filemenu.add_command(label="Save", accelerator="Ctrl+S", command=self.save_file)
-        filemenu.add_command(label="Save As...", accelerator="Ctrl+Shift+S", command=self.save_file_as)
-        filemenu.add_separator()
-        filemenu.add_command(label="Exit", command=self.close)
-        menubar.add_cascade(label="File", menu=filemenu)
+        theme = self.theme
+        t = self.t
+        menubar = tk.Menu(
+            self.root, bg=theme.toolbar, fg=theme.text,
+            activebackground=theme.selection, activeforeground=theme.text,
+            bd=0, tearoff=0)
 
-        runmenu = tk.Menu(menubar, tearoff=0)
-        runmenu.add_command(label="Run", accelerator="F5", command=self.run_script)
-        runmenu.add_command(label="Stop", accelerator="Shift+F5", command=self.stop_script)
-        menubar.add_cascade(label="Run", menu=runmenu)
+        def make_menu():
+            return tk.Menu(
+                menubar, tearoff=0, bg=theme.panel, fg=theme.text,
+                activebackground=theme.selection,
+                activeforeground=theme.text, bd=0)
+
+        fm = make_menu()
+        fm.add_command(label=t("newFile"), accelerator="Ctrl+N",
+                       command=self.new_file)
+        fm.add_command(label=t("open"), accelerator="Ctrl+O",
+                       command=self.open_file)
+        fm.add_command(label=t("save"), accelerator="Ctrl+S",
+                       command=self.save_file)
+        fm.add_command(label=t("saveAs"), accelerator="Ctrl+Shift+S",
+                       command=self.save_file_as)
+        fm.add_separator()
+        fm.add_command(label=t("deleteFile"), command=self.delete_file)
+        fm.add_separator()
+        fm.add_command(label=t("exit"), command=self.close)
+        menubar.add_cascade(label=t("menuFile"), menu=fm)
+
+        em = make_menu()
+        em.add_command(label=t("undo"), accelerator="Ctrl+Z",
+                       command=lambda: self._editor_call("_undo"))
+        em.add_command(label=t("redo"), accelerator="Ctrl+Y",
+                       command=lambda: self._editor_call("_redo"))
+        em.add_separator()
+        em.add_command(label=t("findReplace"), accelerator="Ctrl+F",
+                       command=self.show_find)
+        em.add_command(label=t("gotoLine"), accelerator="Ctrl+G",
+                       command=self.show_goto)
+        em.add_separator()
+        em.add_command(label=t("formatCode"), command=self.format_current)
+        menubar.add_cascade(label=t("menuEdit"), menu=em)
+
+        rm = make_menu()
+        rm.add_command(label=t("run"), accelerator="F5",
+                       command=self.run_script)
+        rm.add_command(label=t("stop"), accelerator="Shift+F5",
+                       command=self.stop_script)
+        rm.add_separator()
+        rm.add_command(label=t("compilePyc"), command=self.compile_current)
+        rm.add_command(label=t("lint"), command=self.lint_current)
+        menubar.add_cascade(label=t("menuRun"), menu=rm)
+
+        vm = make_menu()
+        for name in PANELS:
+            vm.add_command(label=t(self.panel_keys[name]),
+                           command=lambda n=name: self.show_panel(n))
+        vm.add_separator()
+        vm.add_command(label=t("settings"), accelerator="Ctrl+,",
+                       command=self.show_settings)
+        menubar.add_cascade(label=t("menuView"), menu=vm)
+
+        hm = make_menu()
+        hm.add_command(label=t("help"), accelerator="F1", command=self.show_help)
+        hm.add_command(label=t("about"), command=self.show_about)
+        menubar.add_cascade(label=t("menuHelp"), menu=hm)
+
         self.root.config(menu=menubar)
+        self.menubar = menubar
 
-    def _build_ui(self):
-        paned = tk.PanedWindow(self.root, orient=tk.VERTICAL,
-                               sashrelief=tk.RAISED, sashwidth=4)
-        paned.pack(fill=tk.BOTH, expand=True)
-
-        # editor
-        editor_frame = tk.Frame(paned)
-        paned.add(editor_frame, stretch="always", minsize=150)
-
-        self.linenumbers = tk.Text(
-            editor_frame, width=4, padx=4, pady=4, font=FONT,
-            takefocus=0, border=0, background="#1e1e1e",
-            foreground="#858585", state=tk.DISABLED, wrap=tk.NONE)
-        self.linenumbers.pack(side=tk.LEFT, fill=tk.Y)
-
-        self.code = tk.Text(
-            editor_frame, font=FONT, undo=True, wrap=tk.NONE,
-            background="#1e1e1e", foreground="#d4d4d4",
-            insertbackground="#aeafad", selectbackground="#264f78",
-            border=0, padx=4, pady=4)
-        code_scroll = tk.Scrollbar(editor_frame, command=self._on_code_scroll)
-        code_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        self.code.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.code.configure(yscrollcommand=lambda first, last:
-                            self._on_yscroll(code_scroll, first, last))
-        configure_tags(self.code)
-
-        # output
-        out_frame = tk.Frame(paned)
-        paned.add(out_frame, minsize=120)
-
-        header = tk.Frame(out_frame)
-        header.pack(fill=tk.X)
-        tk.Label(header, text="Output", anchor="w").pack(side=tk.LEFT, padx=6, pady=2)
-        tk.Button(header, text="Clear", command=self.clear_output).pack(side=tk.RIGHT, padx=6, pady=2)
-
-        out_body = tk.Frame(out_frame)
-        out_body.pack(fill=tk.BOTH, expand=True)
-        self.output = tk.Text(
-            out_body, font=FONT, height=8, wrap=tk.WORD,
-            background="#181818", foreground="#cccccc",
-            border=0, padx=4, pady=4, state=tk.DISABLED)
-        out_scroll = tk.Scrollbar(out_body, command=self.output.yview)
-        out_scroll.pack(side=tk.RIGHT, fill=tk.Y)
-        self.output.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-        self.output.configure(yscrollcommand=out_scroll.set)
-
-        input_bar = tk.Frame(out_frame)
-        input_bar.pack(fill=tk.X)
-        tk.Label(input_bar, text="Input:").pack(side=tk.LEFT, padx=6)
-        self.stdin = tk.Entry(input_bar)
-        self.stdin.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=4, pady=3)
-        self.stdin.bind("<Return>", self._send_stdin)
+    def _editor_call(self, method):
+        if self.current is not None:
+            getattr(self.current, method)()
+        return "break"
 
     def _bind_keys(self):
-        self.code.bind("<KeyRelease>", self._on_key_release)
-        self.code.bind("<Return>", self._on_return)
-        self.code.bind("<Tab>", self._on_tab)
-        self.code.bind("<MouseWheel>", lambda e: self.root.after_idle(self._update_line_numbers))
-        self.code.bind("<Button-1>", lambda e: self.root.after_idle(self._update_line_numbers))
-
         r = self.root
         r.bind("<Control-n>", lambda e: self.new_file())
         r.bind("<Control-o>", lambda e: self.open_file())
-        r.bind("<Control-s>", lambda e: self.save_file())
-        r.bind("<Control-S>", lambda e: self.save_file_as())
-        r.bind("<Control-Shift-S>", lambda e: self.save_file_as())
+        r.bind("<Control-s>", lambda e: self.save_file() or "break")
+        r.bind("<Control-Shift-S>", lambda e: self.save_file_as() or "break")
+        r.bind("<Control-Shift-s>", lambda e: self.save_file_as() or "break")
+        r.bind("<Control-w>", lambda e: self.close_tab(self.current))
+        r.bind("<Control-f>", lambda e: self.show_find())
+        r.bind("<Control-g>", lambda e: self.show_goto())
+        r.bind("<Control-comma>", lambda e: self.show_settings())
         r.bind("<F5>", lambda e: self.run_script())
         r.bind("<Shift-F5>", lambda e: self.stop_script())
+        r.bind("<F1>", lambda e: self.show_help())
 
-    # ---------- scrolling / line numbers ----------
-    def _on_code_scroll(self, *args):
-        self.code.yview(*args)
+    # ---------- theme ----------
+    def apply_theme(self):
+        theme = self.theme
+        family = self.font_family
+        size = self.font_size
+        self.root.configure(bg=theme.bg)
+        self._build_menu()
+        for frame in (self.top, self.editor_host):
+            frame.configure(bg=theme.bg)
+        for frame in (self.tabbar, self.bottom_nav, self.statusbar):
+            frame.configure(bg=theme.toolbar)
+        for frame in (self.bottom, self.bottom_host):
+            frame.configure(bg=theme.panel)
+        small = (family, max(8, size - 1))
+        for label in (self.lbl_pos, self.lbl_msg, self.lbl_lint):
+            label.configure(bg=theme.toolbar, fg=theme.label_text, font=small)
+        self.lbl_lint.configure(fg=theme.accent)
+        self._style_nav_buttons()
+        for panel in self.panels.values():
+            panel.apply_theme(theme, family, size)
+        for tab in self.tabs:
+            tab.apply_theme()
+        self._rebuild_tabbar()
+        self._update_lint_label()
 
-    def _on_yscroll(self, scrollbar, first, last):
-        scrollbar.set(first, last)
-        self.linenumbers.yview_moveto(first)
-        self._update_line_numbers()
+    def _rebuild_tabbar(self):
+        theme = self.theme
+        for child in self.tabbar.winfo_children():
+            child.destroy()
+        self.tab_widgets = {}
+        for tab in self.tabs:
+            active = tab is self.current
+            frame = tk.Frame(self.tabbar, bg=theme.bg if active else theme.toolbar)
+            frame.pack(side=tk.LEFT, padx=(0, 1), pady=(4, 0))
+            label = tk.Label(
+                frame, text=self._tab_title(tab), padx=10, pady=4,
+                bg=theme.bg if active else theme.toolbar,
+                fg=theme.text if active else theme.label_text,
+                font=(self.font_family, max(8, self.font_size - 1)))
+            label.pack(side=tk.LEFT)
+            label.bind("<Button-1>", lambda e, tb=tab: self.select_tab(tb))
+            close = tk.Label(
+                frame, text="\u2715", padx=6, pady=4,
+                bg=theme.bg if active else theme.toolbar,
+                fg=theme.hint, cursor="hand2")
+            close.pack(side=tk.LEFT)
+            close.bind("<Button-1>", lambda e, tb=tab: self.close_tab(tb))
+            self.tab_widgets[tab] = (frame, label)
 
-    def _update_line_numbers(self):
+    def _tab_title(self, tab):
+        title = tab.title()
+        if tab.dirty:
+            title += " *"
+        if tab is self.running_tab:
+            title += self.t("running")
+        return title
+
+    def _update_tab_titles(self):
+        for tab, (_, label) in self.tab_widgets.items():
+            try:
+                label.configure(text=self._tab_title(tab))
+            except tk.TclError:
+                pass
+
+    # ---------- tabs ----------
+    def new_file(self):
+        tab = EditorTab(self, text="")
+        self.tabs.append(tab)
+        self.select_tab(tab)
+        self._schedule_highlight_focus(tab)
+        return tab
+
+    def _schedule_highlight_focus(self, tab):
+        def focus():
+            try:
+                tab.code.focus_set()
+            except tk.TclError:
+                pass
+        self.root.after_idle(focus)
+
+    def select_tab(self, tab):
+        if tab not in self.tabs:
+            return
+        if self.current is not None and self.current is not tab:
+            self.current.pack_forget()
+        self.current = tab
+        tab.pack(fill=tk.BOTH, expand=True)
+        self._rebuild_tabbar()
+        self._update_tab_titles()
+        self.on_cursor(tab)
+        self._update_lint_label()
+
+    def on_editor_changed(self, tab):
+        self._update_tab_titles()
+
+    def on_cursor(self, tab):
+        if tab is self.current:
+            line, col = tab.cursor_position()
+            self.lbl_pos.configure(text=self.t("lineCol", line=line, col=col))
+
+    def close_tab(self, tab):
+        if tab is None or tab not in self.tabs:
+            return
+        if tab.dirty:
+            answer = messagebox.askyesnocancel(
+                self.t("unsavedTitle"),
+                self.t("unsavedText", name=tab.title()), parent=self.root)
+            if answer is None:
+                return
+            if answer and not self.save_tab(tab):
+                return
+        job = getattr(tab, "_lint_job", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+        index = self.tabs.index(tab)
+        tab._close_ac()
+        tab.pack_forget()
+        tab.destroy()
+        self.tabs.remove(tab)
+        self.tab_widgets.pop(tab, None)
+        if self.running_tab is tab:
+            self.running_tab = None
+        if self.current is tab:
+            self.current = None
+            if self.tabs:
+                self.select_tab(self.tabs[min(index, len(self.tabs) - 1)])
+            else:
+                self.new_file()
+        self._rebuild_tabbar()
+
+    # ---------- status bar ----------
+    def flash(self, text):
+        self.lbl_msg.configure(text=text)
+        if self._flash_job is not None:
+            try:
+                self.root.after_cancel(self._flash_job)
+            except tk.TclError:
+                pass
+        self._flash_job = self.root.after(4000, self._clear_flash)
+
+    def _clear_flash(self):
+        self._flash_job = None
         try:
-            top_line = int(self.code.index("@0,0").split(".")[0])
-            height = max(1, self.code.winfo_height())
-            bottom_line = int(self.code.index(f"@0,{height}").split(".")[0]) + 1
-            last_line = int(self.code.index("end-1c").split(".")[0])
-            bottom_line = max(top_line, min(bottom_line, last_line))
-            lines = "\n".join(str(i) for i in range(top_line, bottom_line + 1))
-            self.linenumbers.configure(state=tk.NORMAL)
-            self.linenumbers.delete("1.0", tk.END)
-            self.linenumbers.insert("1.0", lines)
-            self.linenumbers.yview_moveto(self.code.yview()[0])
-            self.linenumbers.configure(state=tk.DISABLED)
+            self.lbl_msg.configure(text="")
         except tk.TclError:
             pass
 
-    # ---------- editing helpers ----------
-    def _on_key_release(self, event=None):
-        self.dirty = True
-        self._update_title()
-        self._update_line_numbers()
-        self._schedule_highlight()
+    def _update_lint_label(self):
+        tab = self.current
+        lines = tab.lint_lines if tab is not None else None
+        if tab is None or lines is None:
+            text = ""
+        elif lines == "missing":
+            text = self.t("lintMissing")
+        elif not lines:
+            text = self.t("lintOk")
+        else:
+            first = lines[0]
+            if len(first) > 60:
+                first = first[:57] + "..."
+            text = self.t("lintFirst", msg=first)
+        self.lbl_lint.configure(text=text)
 
-    def _on_return(self, event=None):
-        line = self.code.get("insert linestart", "insert")
-        indent = line[:len(line) - len(line.lstrip(" \t"))]
-        if line.rstrip().endswith(":"):
-            indent += "    "
-        self.code.insert("insert", "\n" + indent)
-        self.code.see("insert")
-        self.dirty = True
-        self._update_title()
-        self._schedule_highlight()
-        return "break"
+    def show_lint_results(self):
+        if self.current is None:
+            return
+        LintDialog(self, self.current)
 
-    def _on_tab(self, event=None):
-        self.code.insert("insert", "    ")
-        self.dirty = True
-        self._update_title()
-        return "break"
+    # ---------- lint ----------
+    def schedule_lint(self, tab):
+        if not self.config.get("lint_auto"):
+            return
+        if tab.plain:
+            tab.lint_lines = None
+            if tab is self.current:
+                self._update_lint_label()
+            return
+        job = getattr(tab, "_lint_job", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+        tab._lint_job = self.root.after(
+            700, lambda tb=tab: self._run_lint_async(tb, False))
 
-    def _schedule_highlight(self):
-        if self._highlight_job is not None:
-            self.root.after_cancel(self._highlight_job)
-        self._highlight_job = self.root.after(30, self.highlight)
+    def _run_lint_async(self, tab, show_dialog):
+        tab._lint_job = None
+        if tab not in self.tabs or tab.plain:
+            return
+        source = tab.get_text()
 
-    def highlight(self):
-        self._highlight_job = None
-        highlight_widget(self.code)
-        self._update_line_numbers()
+        def worker():
+            try:
+                installed, lines = linter.run_pyflakes(source)
+            except Exception:
+                installed, lines = False, []
+            self._work_queue.put(("lint", tab, installed, lines, show_dialog))
 
-    # ---------- file operations ----------
-    def _update_title(self):
-        name = os.path.basename(self.path) if self.path else "Untitled"
-        mark = "*" if self.dirty else ""
-        self.root.title(f"{name}{mark} - PyIDE")
+        threading.Thread(target=worker, daemon=True).start()
 
-    def new_file(self):
-        self.code.delete("1.0", tk.END)
-        self.path = None
-        self.dirty = False
-        self._update_title()
-        self._schedule_highlight()
-        self._update_line_numbers()
+    def lint_current(self):
+        tab = self.current
+        if tab is None or tab.plain:
+            return
+        job = getattr(tab, "_lint_job", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except tk.TclError:
+                pass
+        self._run_lint_async(tab, True)
+
+    def _poll_work(self):
+        try:
+            while True:
+                item = self._work_queue.get_nowait()
+                if item and item[0] == "lint":
+                    _, tab, installed, lines, show_dialog = item
+                    if tab not in self.tabs:
+                        continue
+                    tab.lint_lines = lines if installed else "missing"
+                    if tab is self.current:
+                        self._update_lint_label()
+                    if show_dialog:
+                        LintDialog(self, tab)
+        except queue.Empty:
+            pass
+        except tk.TclError:
+            return
+        try:
+            self.root.after(100, self._poll_work)
+        except tk.TclError:
+            pass
+
+    # ---------- files ----------
+    def _file_types(self):
+        return [(self.t("pyFiles"), "*.py"), ("Text", "*.txt"),
+                (self.t("allFiles"), "*.*")]
 
     def open_file(self):
         path = filedialog.askopenfilename(
-            filetypes=[("Python files", "*.py"), ("All files", "*.*")])
+            parent=self.root, title=self.t("openTitle"),
+            initialdir=self._last_dir or os.getcwd(),
+            filetypes=self._file_types())
         if not path:
             return
+        self._last_dir = os.path.dirname(path)
+        self.open_path(path)
+
+    def open_path(self, path):
+        absolute = os.path.abspath(path)
+        for tab in self.tabs:
+            if tab.path and os.path.abspath(tab.path) == absolute:
+                self.select_tab(tab)
+                return tab
+        if absolute.lower().endswith(".pyc"):
+            messagebox.showinfo(self.t("appName"), self.t("pycNotEditable"),
+                                parent=self.root)
+            return None
+        tab = EditorTab(self, text="")
         try:
-            with open(path, "r", encoding="utf-8", errors="replace") as f:
-                data = f.read()
+            tab.load_file(absolute, self.config.get("encoding"))
         except OSError as exc:
-            messagebox.showerror("PyIDE", f"Cannot open file: {exc}")
-            return
-        self.code.delete("1.0", tk.END)
-        self.code.insert("1.0", data)
-        self.path = path
-        self.dirty = False
-        self._update_title()
-        self._schedule_highlight()
-        self._update_line_numbers()
+            tab.destroy()
+            messagebox.showerror(self.t("appName"),
+                                 self.t("openFailed", err=exc),
+                                 parent=self.root)
+            return None
+        self.tabs.append(tab)
+        self.select_tab(tab)
+        return tab
+
+    def _write(self, tab, path, silent=False):
+        try:
+            tab.save_file(path)
+        except OSError as exc:
+            if not silent:
+                messagebox.showerror(self.t("appName"),
+                                     self.t("saveFailed", err=exc),
+                                     parent=self.root)
+            return False
+        self._update_tab_titles()
+        if not silent:
+            self.flash(self.t("saved", name=os.path.basename(path)))
+        return True
 
     def save_file(self):
-        if self.path is None:
+        tab = self.current
+        if tab is None:
+            return False
+        if tab.path is None:
             return self.save_file_as()
-        return self._write(self.path)
+        return self._write(tab, tab.path)
 
     def save_file_as(self):
+        tab = self.current
+        if tab is None:
+            return False
+        initial = self._last_dir or os.getcwd()
         path = filedialog.asksaveasfilename(
-            defaultextension=".py",
-            filetypes=[("Python files", "*.py"), ("All files", "*.*")])
+            parent=self.root, title=self.t("saveAsTitle"), initialdir=initial,
+            defaultextension=".py", filetypes=self._file_types())
         if not path:
             return False
-        return self._write(path)
+        self._last_dir = os.path.dirname(path)
+        return self.save_tab(tab, path)
 
-    def _write(self, path):
+    def save_tab(self, tab, path=None):
+        if path is None:
+            path = tab.path
+        if path is None:
+            path = filedialog.asksaveasfilename(
+                parent=self.root, title=self.t("saveAsTitle"),
+                initialdir=self._last_dir or os.getcwd(),
+                defaultextension=".py", filetypes=self._file_types())
+            if not path:
+                return False
+            self._last_dir = os.path.dirname(path)
+        return self._write(tab, path, silent=True)
+
+    def delete_file(self):
+        tab = self.current
+        if tab is None:
+            return
+        path = tab.path
+        if not path:
+            self.flash(self.t("noFileToDelete"))
+            return
+        if not messagebox.askyesno(
+                self.t("deleteFileTitle"),
+                self.t("deleteFileText", path=path), parent=self.root):
+            return
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(self.code.get("1.0", "end-1c"))
+            os.remove(path)
         except OSError as exc:
-            messagebox.showerror("PyIDE", f"Cannot save file: {exc}")
-            return False
-        self.path = path
-        self.dirty = False
-        self._update_title()
-        return True
+            messagebox.showerror(self.t("appName"),
+                                 self.t("deleteFailed", err=exc),
+                                 parent=self.root)
+            return
+        tab.dirty = False
+        self.close_tab(tab)
+        self.flash(self.t("deleted", path=path))
 
     # ---------- run ----------
     def run_script(self):
+        tab = self.current
+        if tab is None:
+            return
+        if tab.plain:
+            messagebox.showinfo(self.t("appName"), self.t("cantRunText"),
+                                parent=self.root)
+            return
         if self.runner.running:
-            messagebox.showinfo("PyIDE", "A script is already running. Stop it first.")
+            messagebox.showinfo(self.t("appName"), self.t("alreadyRunning"),
+                                parent=self.root)
             return
-        source = self.code.get("1.0", "end-1c")
-        if self.path is None:
-            path = os.path.join(tempfile.gettempdir(), "pyide_untitled.py")
-        else:
-            path = self.path
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write(source)
+            if tab.path:
+                if self.config.get("autosave") and not self._write(tab, tab.path, silent=True):
+                    return
+                run_path = tab.path
+            else:
+                run_path = os.path.join(tempfile.gettempdir(), "untitled.py")
+                with open(run_path, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(tab.get_text())
         except OSError as exc:
-            messagebox.showerror("PyIDE", f"Cannot write script: {exc}")
+            messagebox.showerror(self.t("appName"),
+                                 self.t("saveFailed", err=exc),
+                                 parent=self.root)
             return
-        self.dirty = False
-        self._update_title()
-        self._drain_queue()
-        self.clear_output()
-        self._append_output(f"Running {os.path.basename(path)} ...")
-        self.runner.start(path, cwd=os.path.dirname(path) or None)
+        self.show_panel("output")
+        self.panels["output"].clear()
+        self.panels["output"].append(
+            self.t("runningLine", name=os.path.basename(run_path)))
+        self.running_tab = tab
+        self._update_tab_titles()
+        self.runner.start(run_path, cwd=os.path.dirname(run_path) or None)
 
     def stop_script(self):
         if self.runner.running:
+            self.flash(self.t("stopping"))
             self.runner.stop()
 
-    def _send_stdin(self, event=None):
-        text = self.stdin.get()
+    def _send_stdin(self, text):
         if self.runner.running:
             self.runner.send_input(text)
-        self.stdin.delete(0, tk.END)
-        return "break"
 
-    def _append_output(self, text):
-        self.output.configure(state=tk.NORMAL)
-        self.output.insert(tk.END, text + "\n")
-        self.output.see(tk.END)
-        self.output.configure(state=tk.DISABLED)
-
-    def clear_output(self):
-        self.output.configure(state=tk.NORMAL)
-        self.output.delete("1.0", tk.END)
-        self.output.configure(state=tk.DISABLED)
-
-    def _drain_queue(self):
-        try:
-            while True:
-                self.runner.queue.get_nowait()
-        except queue.Empty:
-            pass
-
-    def _poll_output(self):
+    def _poll_runner(self):
         try:
             while True:
                 kind, payload = self.runner.queue.get_nowait()
                 if kind == "out":
-                    self._append_output(payload)
+                    self.panels["output"].append(payload)
                 elif kind == "done":
-                    self._append_output(f"[Finished, exit code {payload}]")
+                    self.panels["output"].append(
+                        self.t("finished", code=payload))
+                    self.running_tab = None
+                    self._update_tab_titles()
         except queue.Empty:
             pass
-        finally:
-            self.root.after(50, self._poll_output)
+        except tk.TclError:
+            return
+        try:
+            self.root.after(50, self._poll_runner)
+        except tk.TclError:
+            pass
 
+    def compile_current(self):
+        import py_compile
+        tab = self.current
+        if tab is None:
+            return
+        try:
+            if tab.path:
+                source = tab.path
+                out = os.path.splitext(tab.path)[0] + ".pyc"
+                dfile = os.path.basename(tab.path)
+            else:
+                source = os.path.join(tempfile.gettempdir(), "untitled.py")
+                with open(source, "w", encoding="utf-8", newline="\n") as f:
+                    f.write(tab.get_text())
+                out = os.path.join(tempfile.gettempdir(), "untitled.pyc")
+                dfile = "untitled.py"
+            py_compile.compile(source, cfile=out, dfile=dfile, doraise=True)
+        except py_compile.PyCompileError as exc:
+            messagebox.showerror(self.t("appName"),
+                                 self.t("compileFailed", err=str(exc)),
+                                 parent=self.root)
+            return
+        except OSError as exc:
+            messagebox.showerror(self.t("appName"),
+                                 self.t("compileFailed", err=str(exc)),
+                                 parent=self.root)
+            return
+        self.flash(self.t("compiledPyc", path=out))
+
+    # ---------- edit helpers ----------
+    def format_current(self):
+        tab = self.current
+        if tab is None:
+            return
+        old = tab.get_text()
+        new = format_code(old)
+        if new != old:
+            tab.set_text(new)
+            self.flash(self.t("formatted"))
+
+    def goto_line(self, line, col=None):
+        tab = self.current
+        if tab is None:
+            return
+        last_line = int(tab.code.index("end-1c").split(".")[0])
+        line = max(1, min(int(line), last_line))
+        line_text = tab.code.get(f"{line}.0", f"{line}.end")
+        if col is None:
+            col = 1
+        col = max(1, min(int(col), len(line_text) + 1))
+        tab.code.mark_set("insert", f"{line}.{col - 1}")
+        tab.code.see(f"{line}.0")
+        tab.code.focus_set()
+        self.on_cursor(tab)
+
+    # ---------- settings callbacks ----------
+    def set_theme(self, key):
+        if key not in THEMES:
+            return
+        self.theme = THEMES[key]
+        self.config.set("theme", key)
+        self.apply_theme()
+
+    def set_font(self, name):
+        self.font_family = name
+        self.config.set("font", name)
+        self.apply_theme()
+
+    def set_font_size(self, size):
+        try:
+            size = int(size)
+        except (TypeError, ValueError):
+            return
+        size = max(8, min(36, size))
+        if size == self.font_size:
+            return
+        self.font_size = size
+        self.config.set("font_size", size)
+        self.apply_theme()
+
+    def set_option(self, key, value):
+        self.config.set(key, value)
+        if key in ("line_numbers", "line_num_pos"):
+            for tab in self.tabs:
+                tab._pack_widgets()
+        elif key == "show_invisible":
+            for tab in self.tabs:
+                tab.highlight()
+        elif key == "lint_auto" and value:
+            for tab in self.tabs:
+                self.schedule_lint(tab)
+
+    # ---------- dialogs ----------
+    @staticmethod
+    def _alive(dialog):
+        try:
+            return dialog is not None and dialog.winfo_exists()
+        except tk.TclError:
+            return False
+
+    def show_find(self):
+        if self._alive(self.find_dialog):
+            self.find_dialog.deiconify()
+            self.find_dialog.lift()
+            self.find_dialog.find_entry.focus_set()
+            return
+        self.find_dialog = FindDialog(self)
+
+    def show_goto(self):
+        if self._alive(self.goto_dialog):
+            self.goto_dialog.lift()
+            return
+        self.goto_dialog = GotoDialog(self)
+
+    def show_settings(self):
+        if self._alive(self.settings_dialog):
+            self.settings_dialog.lift()
+            return
+        self.settings_dialog = SettingsDialog(self)
+
+    def show_help(self):
+        if self._alive(self.help_dialog):
+            self.help_dialog.lift()
+            return
+        self.help_dialog = HelpDialog(self)
+
+    def show_about(self):
+        AboutDialog(self)
+
+    # ---------- close ----------
     def close(self):
-        if self.dirty:
-            if not messagebox.askokcancel("PyIDE", "You have unsaved changes. Quit anyway?"):
-                return
-        if self.runner.running:
-            self.runner.stop()
+        for tab in list(self.tabs):
+            if tab.dirty:
+                answer = messagebox.askyesnocancel(
+                    self.t("unsavedTitle"),
+                    self.t("unsavedText", name=tab.title()), parent=self.root)
+                if answer is None:
+                    return
+                if answer and not self.save_tab(tab):
+                    return
+        self.runner.stop()
+        self.panels["python"].stop()
+        self.panels["pip"].stop()
+        self.config.save()
         self.root.destroy()

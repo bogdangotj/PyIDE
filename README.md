@@ -27,6 +27,8 @@
 
 Требования: Android 7.0+ (API 24), архитектуры `arm64-v8a` и `x86_64`.
 
+Для Windows и Linux есть десктопная версия — см. раздел [PyIDE Desktop](#pyide-desktop-windows-и-linux).
+
 ## Возможности
 
 ### Редактор кода
@@ -66,6 +68,7 @@
 - **Полное обновление**: скачивает готовый APK из релиза.
 - Для установки APK приложение просит разрешение Android «Установка неизвестных приложений». После загрузки установщик открывается сам.
 - Формат патча PYDP1 (магия, SHA-256 старого и нового файла, команды COPY/DATA) реализован на чистой Java в `Patch.java`; на ПК патчи создаёт и применяет `tools/PatchTool.java`: `diff <old.apk> <new.apk> <patch>` и `apply <old.apk> <patch> <new.apk>`.
+- **Автоматический патч в CI**: workflow `.github/workflows/patch.yml` запускается при публикации релиза (или вручную с указанием тега). Он ждёт в релизе `PyIDE-release.apk`, берёт APK прошлого релиза PyIDE, строит `PyIDE-patch-<from>-to-<to>.patch` через `PatchTool` и загружает патч в новый релиз.
 
 ### Внешний вид и настройки
 - 11 тем: Dark, Light, Monokai, Dracula, AMOLED, Mono Industrial, Merbivore, Merbivore Soft, Idle Fingers, Gruvbox Dark Hard, GitHub Dark.
@@ -85,6 +88,42 @@
 
 ### Архив версии Python
 В `Настройки → Запуск` можно выбрать `.tar.gz` или `.zip` архив с исходниками Python (например, с python.org). Архив распаковывается, его `Lib` ставится первой в путь импорта — стандартная библиотека берётся из архива. Ядро интерпретатора при этом остаётся встроенным (Python 3.15); в окне «О программе» показаны обе версии.
+
+## PyIDE Desktop (Windows и Linux)
+
+Десктопная версия на Python + Tkinter (ветка `desktop`). Работает на системном Python компьютера.
+
+Запуск из исходников (нужен Python 3.9+ с Tkinter):
+
+```bash
+python -m pip install pyflakes   # по желанию: линтер в редакторе
+python pyide_desktop.py          # или: python -m pyide
+```
+
+Сборка одного исполняемого файла (PyInstaller):
+
+```bash
+python -m pip install pyinstaller
+pyinstaller --noconfirm --onefile --windowed --name PyIDE --paths . pyide_desktop.py
+```
+
+Готовые сборки собирает GitHub Actions (`.github/workflows/desktop.yml`) при пуше в ветку `desktop` и по тегам `desktop-v*`: артефакты `PyIDE-Desktop-Windows` (`PyIDE.exe`) и `PyIDE-Desktop-Linux` (`PyIDE`). Тесты: `python test_pyide.py` (на Linux без экрана: `xvfb-run -a python test_pyide.py`).
+
+Что есть:
+- Вкладки файлов, подсветка синтаксиса, номера строк (слева/справа), автодополнение, автозакрытие скобок и кавычек, умные отменить/повторить.
+- Поиск и замена (с учётом регистра), переход к строке, форматирование кода, компиляция в `.pyc`.
+- Линтер `pyflakes` в реальном времени: первая ошибка в строке состояния, клик показывает все ошибки.
+- 11 тем, выбор шрифта и размера (8–36), настройки с поиском, справка с поиском, русский и английский языки.
+- Панели: «Вывод» (результат запуска и поле ввода для `input()`), «Терминал» (`help`, `ls`, `cd`, `cat`, `mkdir`, `rm`, `touch`, `echo`, `python`, `pip` и системные команды), «Python» (консоль), «Pip» (установка пакетов, список, обновление pip).
+
+Чем отличается от Android-версии:
+- PyPIP не нужен и удалён: на ПК pip ставит пакеты сам.
+- Установка APK, умное обновление и проверка обновлений в приложении убраны: новая версия — из артефактов/релизов или сборки ветки `desktop`.
+- Корзина убрана: файл удаляется навсегда после подтверждения.
+- Нет работы в фоне с уведомлением, «не выключать экран», анимаций Material You и архива версии Python.
+- Невидимые символы подсвечиваются цветом, а не заменяются точками.
+- Вместо жестов телефона — меню, вкладки и горячие клавиши (полный список в справке, F1).
+- Настройки: `%APPDATA%\PyIDE\settings.json` (Windows) или `~/.config/PyIDE/settings.json` (Linux).
 
 ## Скриншоты
 
@@ -132,10 +171,11 @@ gradle :app:assembleRelease -PbuildPython=/usr/bin/python3.15
 android-ide/          Android-приложение (Java + Chaquopy)
   app/                Основное приложение PyIDE
   pypip/              Помощник PyPIP
-pyide/                Десктопный прототип на Tkinter (Python)
-test_pyide.py         Тесты десктопного прототипа
-docs/screenshots/     Скриншоты приложения
-.github/workflows/    CI-сборка APK
+pyide/                PyIDE Desktop (Python + Tkinter)
+pyide_desktop.py      Запуск PyIDE Desktop (и вход для PyInstaller)
+test_pyide.py         Тесты PyIDE Desktop
+docs/screenshots/     Скриншоты Android-приложения
+.github/workflows/    CI: build.yml (APK), patch.yml (патчи), desktop.yml (Windows/Linux)
 ```
 
 ## Технологии

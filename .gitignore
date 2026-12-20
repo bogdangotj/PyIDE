@@ -9,6 +9,9 @@ android-ide/*.keystore
 # Build artifacts
 *.apk
 *.aab
+dist/
+build/
+*.spec
 
 # Python
 __pycache__/
