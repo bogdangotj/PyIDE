@@ -186,12 +186,13 @@ EN = {
     "pyArchiveCurrent": "Selected: {name}",
     "pyArchivePython": "Python {ver}",
     "pickPyArchive": "Choose archive...",
-    "pyArchiveHint": "Sources or portable Python: .tar.gz, .tar.xz or .zip from python.org",
+    "pyArchiveHint": "Portable Python with python.exe: Windows embeddable .zip or portable build",
     "pyArchiveFileTypes": "Python archives (*.tar.gz *.tgz *.tar.xz *.tar.bz2 *.zip)",
     "pyArchiveTitle": "Choose a Python version archive",
     "pyArchiveUnpacking": "Unpacking archive...",
-    "pyArchiveApplied": "Archive unpacked",
-    "pyArchiveBad": "Cannot unpack archive",
+    "pyArchiveApplied": "Archive Python is ready",
+    "pyArchiveBad": "Cannot use the archive",
+    "pyArchiveNoPython": "This archive has no working Python (python.exe). Source archives from python.org cannot be run. Download the Windows embeddable package or a portable Python build.",
     "pyArchiveRemoved": "Archive removed",
     "remove": "Remove",
     "aboutPyArchive": "Python archive",
@@ -307,13 +308,13 @@ EN = {
         "Editor: line numbers and their side, autocomplete, auto-pairs, "
         "automatic linter, invisible characters, encoding for opening files "
         "(UTF-8, GBK, GB2312).\n"
-        "Run: autosave before run, Python version archive "
-        "(.tar.gz or .zip from python.org). If the archive has a Python "
-        "executable (Windows embeddable zip, portable build), scripts, the "
-        "Python console, pip and the terminal use it. If the archive has "
-        "only sources, its Lib is added to the import path of the system "
-        "Python. The archive is unpacked into the PyIDE config folder and "
-        "can be removed there.\n"
+        "Run: autosave before run, Python version archive (portable Python "
+        "with its own executable: Windows embeddable .zip or a portable "
+        "build). The archive is unpacked into the PyIDE config folder, its "
+        "Python is started to check it and to read the real version, and "
+        "scripts, the Python console, pip and the terminal use it. Source "
+        "archives from python.org have no executable and are rejected. The "
+        "archive can be removed in Settings.\n"
         "Appearance also has the Animations switch: smooth window and "
         "button transitions.\n"
         "Updates: Check for updates downloads the new PyIDE Desktop from "
@@ -339,7 +340,7 @@ EN = {
         "- Animations are simple: dialog fade-in, button hover and a run "
         "spinner. They can be turned off in Settings > Appearance.\n"
         "- The Python version archive is unpacked into the settings folder "
-        "and can use its own executable or its Lib.\n"
+        "and its own Python runs scripts, the console, pip and the terminal.\n"
         "- Invisible characters are highlighted with color, not replaced "
         "with dots.\n"
         "- Menus, tabs and hotkeys replace the phone gesture controls."),
@@ -535,12 +536,13 @@ RU = {
     "pyArchiveCurrent": "Выбран: {name}",
     "pyArchivePython": "Python {ver}",
     "pickPyArchive": "Выбрать архив...",
-    "pyArchiveHint": "Исходники или переносной Python: .tar.gz, .tar.xz или .zip с python.org",
+    "pyArchiveHint": "Переносной Python с python.exe: Windows embeddable .zip или portable сборка",
     "pyArchiveFileTypes": "Архивы Python (*.tar.gz *.tgz *.tar.xz *.tar.bz2 *.zip)",
     "pyArchiveTitle": "Выберите архив версии Python",
     "pyArchiveUnpacking": "Распаковка архива...",
-    "pyArchiveApplied": "Архив распакован",
-    "pyArchiveBad": "Не удалось распаковать архив",
+    "pyArchiveApplied": "Python из архива готов",
+    "pyArchiveBad": "Не удалось использовать архив",
+    "pyArchiveNoPython": "В архиве нет рабочего Python (python.exe). Архивы исходников с python.org запустить нельзя. Скачайте Windows embeddable package или переносную сборку Python.",
     "pyArchiveRemoved": "Архив удалён",
     "remove": "Удалить",
     "aboutPyArchive": "Архив Python",
@@ -659,12 +661,12 @@ RU = {
         "скобок, автоматический линтер, невидимые символы, кодировка открытия "
         "файлов (UTF-8, GBK, GB2312).\n"
         "Запуск: автосохранение перед запуском, архив версии Python "
-        "(.tar.gz или .zip с python.org). Если в архиве есть исполняемый "
-        "файл Python (переносная сборка или Windows embeddable zip), "
-        "скрипты, консоль Python, pip и терминал используют его. Если в "
-        "архиве только исходники, его Lib добавляется в путь импорта "
-        "системного Python. Архив распаковывается в папку настроек PyIDE, "
-        "там его можно удалить.\n"
+        "(переносной Python со своим исполняемым файлом: Windows embeddable "
+        ".zip или portable сборка). Архив распаковывается в папку настроек "
+        "PyIDE, его Python запускается для проверки и определения реальной "
+        "версии, и скрипты, консоль Python, pip и терминал работают через "
+        "него. Архивы исходников с python.org не содержат исполняемого "
+        "файла и не принимаются. Архив можно удалить в настройках.\n"
         "В разделе «Вид» есть выключатель «Анимации»: плавное появление "
         "окон и отклик кнопок.\n"
         "Обновления: «Проверить обновления» скачивает новый PyIDE Desktop из "
@@ -687,8 +689,8 @@ RU = {
         "скрипт работает, пока открыто окно PyIDE.\n"
         "— Анимации простые: появление диалогов, отклик кнопок и индикатор "
         "запуска. Их можно выключить в «Настройки → Вид».\n"
-        "— Архив версии Python распаковывается в папку настроек и может "
-        "использовать свой исполняемый файл или свой Lib.\n"
+        "— Архив версии Python распаковывается в папку настроек, и его "
+        "собственный Python запускает скрипты, консоль, pip и терминал.\n"
         "— Невидимые символы подсвечиваются цветом, а не заменяются точками.\n"
         "— Вместо управления жестами телефона — меню, вкладки и горячие "
         "клавиши."),

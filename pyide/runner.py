@@ -35,14 +35,17 @@ def python_cmd():
 
 
 def python_env():
-    """Environment for user code, with the archive Lib on PYTHONPATH."""
+    """Environment for user code, with the archive Python home."""
     env = os.environ.copy()
     env["PYTHONIOENCODING"] = "utf-8"
     env["PYTHONUNBUFFERED"] = "1"
-    libs = pyarchive.active_libs()
-    if libs:
-        old = env.get("PYTHONPATH")
-        env["PYTHONPATH"] = os.pathsep.join(libs + ([old] if old else []))
+    meta = pyarchive.load()
+    if meta:
+        home = pyarchive.home_path(meta)
+        if home:
+            env["PYTHONHOME"] = home
+        else:
+            env.pop("PYTHONHOME", None)
     return env
 
 

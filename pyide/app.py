@@ -1060,7 +1060,10 @@ class IDE:
                 error = None
             except Exception as exc:
                 meta = None
-                error = str(exc) or exc.__class__.__name__
+                if isinstance(exc, pyarchive.NoPythonError):
+                    error = exc
+                else:
+                    error = str(exc) or exc.__class__.__name__
             self._work_queue.put(("py_archive", meta, error))
 
         threading.Thread(target=worker, daemon=True).start()
@@ -1068,9 +1071,11 @@ class IDE:
     def _on_py_archive(self, meta, error):
         if error is not None:
             self.flash(self.t("pyArchiveBad"))
-            messagebox.showerror(
-                self.t("appName"),
-                self.t("pyArchiveBad") + ": " + error, parent=self.root)
+            if isinstance(error, pyarchive.NoPythonError):
+                text = self.t("pyArchiveNoPython")
+            else:
+                text = self.t("pyArchiveBad") + ": " + error
+            messagebox.showerror(self.t("appName"), text, parent=self.root)
             return
         self.flash(self.t("pyArchiveApplied"))
         if self._alive(self.settings_dialog):

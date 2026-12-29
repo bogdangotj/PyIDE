@@ -1,16 +1,17 @@
 """Custom Python version archive for PyIDE Desktop.
 
-The user picks a .tar.gz / .zip archive with Python sources or a portable
-Python. It is unpacked into the PyIDE config folder. If the archive has a
-Python executable (for example the Windows embeddable zip or a portable
-build), scripts, the Python console, pip and the terminal use it. If the
-archive has only sources with Lib, that Lib is added to PYTHONPATH ahead of
-the standard library of the system Python.
+The user picks a .zip / .tar.gz archive with a portable Python (for example
+the Windows embeddable package from python.org). It is unpacked into the
+PyIDE config folder. The Python executable from the archive is searched,
+started to check that it works and to read its real version. Scripts, the
+Python console, pip and the terminal then use this executable. A source
+archive has no Python executable, so it is rejected with NoPythonError.
 """
 import json
 import os
 import re
 import shutil
+import subprocess
 import tarfile
 import zipfile
 
@@ -23,15 +24,19 @@ ARCHIVE_EXTENSIONS = (
     ".zip", ".tar.gz", ".tgz", ".tar.xz", ".txz", ".tar.bz2", ".tbz2", ".tar",
 )
 
-_VERSION_RE = re.compile(r"(?i)python[-_ ]?(\d+\.\d+(?:\.\d+)?)")
-_SHORT_RE = re.compile(r"(?i)python(\d)(\d+)[._-]")
-_PATCHLEVEL_RE = re.compile(r'#define\s+PY_VERSION\s+"(\d+\.\d+(?:\.\d+)?)"')
-_EXE_NAMES_NT = ("python.exe",)
-_EXE_NAMES_POSIX = ("python3", "python")
+_WIN_EXE_RE = re.compile(r"(?i)^python\d*(?:\.\d+)?\.exe$")
+_POSIX_EXE_RE = re.compile(r"^python\d*(?:\.\d+)?$")
+_PTH_SITE_RE = re.compile(r"(?m)^[ \t]*#[ \t]*import[ \t]+site[ \t]*\r?$")
+_VERSION_RE = re.compile(r"^(\d+\.\d+(?:\.\d+)?)")
+_PROBE = "import sys; print(sys.version.split()[0])"
 _SKIP_DIRS = {
     "Lib", "lib", "Doc", "doc", "PC", "PCbuild", "Tools", "test", "tests",
     "idlelib", "__pycache__", ".git", "Programs", "Mac", "Android",
 }
+
+
+class NoPythonError(ValueError):
+    """The archive has no working Python executable."""
 
 
 def storage_dir():
@@ -100,134 +105,167 @@ def find_executable(root):
     """Relative path of a Python executable inside the unpacked archive."""
     if not root or not os.path.isdir(root):
         return None
-    names = _EXE_NAMES_NT if os.name == "nt" else _EXE_NAMES_POSIX
+    pattern = _WIN_EXE_RE if os.name == "nt" else _POSIX_EXE_RE
     found = []
     for current, dirs, files in os.walk(root):
         depth = current[len(root):].count(os.sep)
-        if depth >= 4:
+        if depth >= 5:
             dirs[:] = []
             continue
         dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
-        for name in names:
-            if name in files:
+        for name in files:
+            if name.lower().startswith("pythonw"):
+                continue
+            if pattern.match(name):
                 path = os.path.join(current, name)
                 if os.path.isfile(path):
                     found.append(os.path.relpath(path, root))
     if not found:
         return None
-    found.sort(key=lambda rel: (rel.count(os.sep), rel))
+    found.sort(key=lambda rel: (rel.count(os.sep), len(rel), rel.lower()))
     return found[0]
+
+
+def probe_executable(path):
+    """Start the archive Python and return its real version.
+
+    Raises NoPythonError when the file does not start or prints no version.
+    """
+    env = os.environ.copy()
+    for key in ("PYTHONHOME", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONUSERBASE"):
+        env.pop(key, None)
+    try:
+        proc = subprocess.run(
+            [path, "-I", "-c", _PROBE],
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, encoding="utf-8", errors="replace",
+            timeout=30, env=env,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise NoPythonError("python does not start: " + str(exc))
+    lines = [ln.strip() for ln in (proc.stdout or "").splitlines() if ln.strip()]
+    if proc.returncode != 0 or not lines:
+        raise NoPythonError("python does not start")
+    match = _VERSION_RE.match(lines[0])
+    if not match:
+        raise NoPythonError("python printed no version")
+    return match.group(1)
+
+
+def _enable_site(root, exe_rel):
+    """Let an embeddable Python import packages from Lib/site-packages."""
+    folder = os.path.join(root, os.path.dirname(exe_rel))
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if not name.endswith("._pth"):
+            continue
+        path = os.path.join(folder, name)
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                text = f.read()
+        except OSError:
+            continue
+        new = _PTH_SITE_RE.sub("import site", text)
+        if new != text:
+            try:
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    f.write(new)
+            except OSError:
+                pass
+
+
+def _has_lib(directory):
+    if os.path.isfile(os.path.join(directory, "Lib", "os.py")):
+        return True
+    lib = os.path.join(directory, "lib")
+    try:
+        names = os.listdir(lib)
+    except OSError:
+        return False
+    for name in names:
+        if name.startswith("python") and os.path.isfile(
+                os.path.join(lib, name, "os.py")):
+            return True
+    return False
+
+
+def home_for(root, exe_path):
+    """Python home folder of the archive, or None for embeddable builds."""
+    folder = os.path.dirname(exe_path)
+    if _has_lib(folder):
+        return folder
+    parent = os.path.dirname(folder)
+    if parent and parent != folder and _has_lib(parent):
+        return parent
+    return None
+
+
+def _inside_storage(rel):
+    base = os.path.realpath(storage_dir())
+    path = os.path.realpath(os.path.abspath(os.path.join(base, rel)))
+    if path != base and not path.startswith(base + os.sep):
+        return None
+    return path
 
 
 def executable_path(meta):
     """Absolute path of the archive Python, or None."""
     if not meta or not meta.get("python"):
         return None
-    path = os.path.abspath(os.path.join(storage_dir(), meta["python"]))
-    base = os.path.realpath(storage_dir())
-    real = os.path.realpath(path)
-    if real != base and not real.startswith(base + os.sep):
-        return None
-    if not os.path.isfile(path):
+    path = _inside_storage(meta["python"])
+    if not path or not os.path.isfile(path):
         return None
     return path
 
 
-def library_paths(root):
-    """Lib folders of a source archive, to add to PYTHONPATH."""
-    libs = []
-    if not root or not os.path.isdir(root):
-        return libs
-    for current, dirs, _files in os.walk(root):
-        depth = current[len(root):].count(os.sep)
-        if depth >= 3:
-            dirs[:] = []
-            continue
-        dirs[:] = [d for d in dirs
-                   if d not in ("__pycache__", "test", "tests", "idlelib",
-                                "tkinter")]
-        if os.path.basename(current) == "Lib":
-            libs.append(current)
-            dirs[:] = []
-    return libs
-
-
-def version_from_name(name):
-    if not name:
-        return ""
-    match = _VERSION_RE.search(name)
-    if match:
-        return match.group(1)
-    match = _SHORT_RE.search(name)
-    if match:
-        return match.group(1) + "." + match.group(2)
-    return ""
-
-
-def detect_version(root):
-    """Version parsed from folder and file names in the archive, or ''."""
-    if not root or not os.path.isdir(root):
-        return ""
-    for current, dirs, files in os.walk(root):
-        depth = current[len(root):].count(os.sep)
-        if depth >= 3:
-            dirs[:] = []
-            continue
-        dirs[:] = [d for d in dirs if d not in _SKIP_DIRS]
-        for name in dirs + files:
-            found = version_from_name(name)
-            if found:
-                return found
-    patchlevel = os.path.join(root, "include", "patchlevel.h")
-    if not os.path.isfile(patchlevel):
-        for current, dirs, files in os.walk(root):
-            depth = current[len(root):].count(os.sep)
-            if depth >= 3:
-                dirs[:] = []
-                continue
-            if "patchlevel.h" in files and os.path.basename(current) == "include":
-                patchlevel = os.path.join(current, "patchlevel.h")
-                break
-    if os.path.isfile(patchlevel):
-        try:
-            with open(patchlevel, "r", encoding="utf-8", errors="replace") as f:
-                match = _PATCHLEVEL_RE.search(f.read())
-            if match:
-                return match.group(1)
-        except OSError:
-            pass
-    return ""
+def home_path(meta):
+    """Absolute Python home folder of the archive, or None."""
+    if not meta or not meta.get("home"):
+        return None
+    path = _inside_storage(meta["home"])
+    if not path or not os.path.isdir(path):
+        return None
+    return path
 
 
 def apply(archive_path):
-    """Unpack and activate an archive. Returns metadata of the archive."""
+    """Unpack, check and activate an archive. Returns metadata of the archive."""
     name = os.path.basename(archive_path)
     dest = storage_dir()
-    count = extract(archive_path, dest)
-    if count <= 0:
-        raise ValueError("empty archive")
-    exe_rel = find_executable(dest)
-    if exe_rel and os.name != "nt":
-        try:
-            os.chmod(os.path.join(dest, exe_rel), 0o755)
-        except OSError:
-            pass
-    version = detect_version(dest) or version_from_name(name)
-    libs = [] if exe_rel else library_paths(dest)
-    meta = {
-        "name": name,
-        "version": version,
-        "python": exe_rel or "",
-        "libs": libs,
-        "files": count,
-    }
     try:
+        count = extract(archive_path, dest)
+        if count <= 0:
+            raise NoPythonError("empty archive")
+        exe_rel = find_executable(dest)
+        if not exe_rel:
+            raise NoPythonError("no python executable")
+        exe_abs = os.path.join(dest, exe_rel)
+        if os.name != "nt":
+            try:
+                os.chmod(exe_abs, 0o755)
+            except OSError:
+                pass
+        version = probe_executable(exe_abs)
+        _enable_site(dest, exe_rel)
+        home = home_for(dest, exe_abs)
+        meta = {
+            "name": name,
+            "version": version,
+            "python": exe_rel,
+            "home": os.path.relpath(home, dest) if home else "",
+            "files": count,
+        }
         os.makedirs(os.path.dirname(meta_path()), exist_ok=True)
         with open(meta_path(), "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False, indent=2)
-    except OSError:
-        pass
-    return meta
+        return meta
+    except Exception:
+        remove()
+        raise
 
 
 def load():
@@ -244,20 +282,11 @@ def load():
         return None
     version = raw.get("version") if isinstance(raw.get("version"), str) else ""
     python = raw.get("python") if isinstance(raw.get("python"), str) else ""
-    libs_raw = raw.get("libs") if isinstance(raw.get("libs"), list) else []
-    libs = [p for p in libs_raw if isinstance(p, str) and os.path.isdir(p)]
-    if not python and not libs:
+    home = raw.get("home") if isinstance(raw.get("home"), str) else ""
+    meta = {"name": name, "version": version, "python": python, "home": home}
+    if not executable_path(meta):
         return None
-    return {"name": name, "version": version, "python": python, "libs": libs}
-
-
-def active_libs():
-    meta = load()
-    if not meta:
-        return []
-    if executable_path(meta):
-        return []
-    return list(meta.get("libs") or [])
+    return meta
 
 
 def remove():

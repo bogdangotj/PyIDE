@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import re
 import sys
@@ -106,6 +107,57 @@ def test_updater():
     finally:
         updater.fetch_releases = original
 
+    # GitHub API rate limit (403): fall back to the releases Atom feed
+    atom = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<feed xmlns="http://www.w3.org/2005/Atom">'
+        '<entry><link rel="alternate" href="https://github.com/'
+        'bogdangotj/PyIDE/releases/tag/v2.0.0"/>'
+        '<title>PyIDE 2.0.0</title><content type="html">android</content>'
+        '</entry>'
+        '<entry><link rel="alternate" href="https://github.com/'
+        'bogdangotj/PyIDE/releases/tag/desktop-v2.1.0"/>'
+        '<title>PyIDE Desktop desktop-v2.1.0</title>'
+        '<content type="html">&lt;p&gt;&lt;strong&gt;2.1.0&lt;/strong&gt;&lt;/p&gt;'
+        '&lt;ul&gt;&lt;li&gt;New archive Python&lt;/li&gt;&lt;/ul&gt;</content>'
+        '</entry></feed>')
+    parsed = updater.parse_atom(atom)
+    assert [r["tag_name"] for r in parsed] == ["v2.0.0", "desktop-v2.1.0"]
+    assert parsed[1]["body"] == "2.1.0\n- New archive Python", \
+        parsed[1]["body"]
+    assert len(parsed[1]["assets"]) == 2
+    assert parsed[0]["assets"] == []
+
+    def fail(timeout=10):
+        raise OSError("HTTP Error 403: Forbidden")
+
+    def fake_atom(timeout=10):
+        return atom
+
+    orig_atom = updater.fetch_atom
+    updater.fetch_releases = fail
+    updater.fetch_atom = fake_atom
+    try:
+        info = updater.check("2.0.0")
+        assert info.error is None, info.error
+        assert info.version == "2.1.0", info.version
+        assert info.asset_url.endswith(
+            "/desktop-v2.1.0/" + ("PyIDE-Desktop-Windows.exe"
+                                   if os.name == "nt" else "PyIDE-Desktop-Linux")), \
+            info.asset_url
+        assert updater.compare_versions("2.0.0", info.version) < 0
+
+        def fail_atom(timeout=10):
+            raise OSError("offline")
+
+        updater.fetch_atom = fail_atom
+        info = updater.check("2.0.0")
+        assert info.error and "403" in info.error, info.error
+        assert info.version == ""
+    finally:
+        updater.fetch_releases = original
+        updater.fetch_atom = orig_atom
+
 
 def test_i18n():
     assert set(i18n.EN) == set(i18n.RU)
@@ -155,35 +207,74 @@ def test_pyarchive():
     zip_path = os.path.join(work, "python-3.12.1-portable.zip")
     with zipfile.ZipFile(zip_path, "w") as zf:
         zf.writestr(top + "/" + exe_name, "dummy")
+        zf.writestr(top + "/python312._pth",
+                    "python312.zip\n.\n\n#import site\n")
         zf.writestr(top + "/Lib/os.py", "# stdlib\n")
         zf.writestr("../evil.txt", "blocked")
-    meta = pyarchive.apply(zip_path)
-    assert meta["name"] == "python-3.12.1-portable.zip"
-    assert meta["version"] == "3.12.1", meta
-    assert os.path.normpath(meta["python"]) == os.path.normpath(
-        top + "/" + exe_name), meta
+    # A file that is not a working Python is rejected and cleaned up.
+    try:
+        pyarchive.apply(zip_path)
+        raise AssertionError("broken python accepted")
+    except pyarchive.NoPythonError:
+        pass
+    assert pyarchive.load() is None
+    assert not os.path.isdir(pyarchive.storage_dir())
     assert not os.path.exists(os.path.join(os.path.dirname(pyarchive.storage_dir()),
                                            "evil.txt"))
+    assert runner_mod.python_cmd() == runner_mod.system_python_cmd()
+
+    # With a working Python the archive is used for user code.
+    real_probe = pyarchive.probe_executable
+    probed = []
+
+    def fake_probe(path):
+        probed.append(path)
+        return "3.12.1"
+
+    pyarchive.probe_executable = fake_probe
+    try:
+        meta = pyarchive.apply(zip_path)
+    finally:
+        pyarchive.probe_executable = real_probe
+    assert meta["name"] == "python-3.12.1-portable.zip"
+    assert meta["version"] == "3.12.1", meta
+    assert probed and probed[0].endswith(os.path.join(
+        pyarchive.storage_dir(), top, *exe_name.split("/"))), probed
+    assert os.path.normpath(meta["python"]) == os.path.normpath(
+        top + "/" + exe_name), meta
     loaded = pyarchive.load()
     assert loaded is not None and loaded["name"] == meta["name"]
+    assert loaded["version"] == "3.12.1"
     exe = pyarchive.executable_path(loaded)
     assert exe and os.path.isfile(exe)
     assert runner_mod.python_cmd() == [exe]
-    assert pyarchive.active_libs() == []
+    home = pyarchive.home_path(loaded)
+    assert home == os.path.join(pyarchive.storage_dir(), top), home
+    assert runner_mod.python_env()["PYTHONHOME"] == home
+    pth = os.path.join(pyarchive.storage_dir(), top, "python312._pth")
+    with open(pth, encoding="utf-8") as f:
+        assert "\nimport site\n" in f.read()
 
+    # A source-only archive has no Python to run.
     tar_path = os.path.join(work, "Python-3.11.9.tgz")
     with tarfile.open(tar_path, "w:gz") as tf:
         data = b"# stdlib\n"
         info = tarfile.TarInfo("Python-3.11.9/Lib/json.py")
         info.size = len(data)
         tf.addfile(info, io.BytesIO(data))
-    meta2 = pyarchive.apply(tar_path)
-    assert meta2["version"] == "3.11.9", meta2
-    assert meta2["python"] == "", meta2
-    assert meta2["libs"] and meta2["libs"][0].endswith("Lib"), meta2
+    try:
+        pyarchive.apply(tar_path)
+        raise AssertionError("source archive accepted")
+    except pyarchive.NoPythonError:
+        pass
+    assert pyarchive.load() is None
     assert runner_mod.python_cmd() == runner_mod.system_python_cmd()
-    env = runner_mod.python_env()
-    assert meta2["libs"][0] in env["PYTHONPATH"].split(os.pathsep)
+
+    # Old metadata with Lib only is ignored.
+    with open(pyarchive.meta_path(), "w", encoding="utf-8") as f:
+        json.dump({"name": "old.tar.gz", "version": "3.11",
+                   "python": "", "libs": []}, f)
+    assert pyarchive.load() is None
 
     bad = os.path.join(work, "notes.txt")
     with open(bad, "w", encoding="utf-8") as f:
@@ -516,10 +607,16 @@ def test_gui():
     with zipfile.ZipFile(arch_zip, "w") as zf:
         zf.writestr(arch_top + "/" + arch_exe, "dummy")
         zf.writestr(arch_top + "/Lib/os.py", "# stdlib\n")
-    ide.start_py_archive(arch_zip)
-    assert wait_for(lambda: pyarchive.load() is not None, root=root), \
-        "archive was not applied"
+    real_probe = pyarchive.probe_executable
+    pyarchive.probe_executable = lambda path: "3.12.1"
+    try:
+        ide.start_py_archive(arch_zip)
+        assert wait_for(lambda: pyarchive.load() is not None, root=root), \
+            "archive was not applied"
+    finally:
+        pyarchive.probe_executable = real_probe
     assert pyarchive.load()["version"] == "3.12.1"
+    assert runner_mod.python_cmd() == [pyarchive.executable_path(pyarchive.load())]
     ide.show_settings()
     root.update()
     assert ide.settings_dialog is not None

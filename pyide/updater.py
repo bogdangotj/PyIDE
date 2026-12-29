@@ -1,4 +1,5 @@
 """Update PyIDE Desktop from GitHub releases (tags like desktop-v1.1.0)."""
+import html
 import json
 import os
 import re
@@ -6,6 +7,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+import xml.etree.ElementTree as ET
 
 from . import __version__
 
@@ -13,6 +15,10 @@ RELEASES_API = (
     "https://api.github.com/repos/bogdangotj/PyIDE/releases?per_page=30")
 TAG_RE = re.compile(r"^desktop-v(\d+(?:\.\d+)*)$")
 PAGE_URL = "https://github.com/bogdangotj/PyIDE/releases"
+ATOM_URL = "https://github.com/bogdangotj/PyIDE/releases.atom"
+DOWNLOAD_URL = "https://github.com/bogdangotj/PyIDE/releases/download/"
+ATOM_ASSETS = ("PyIDE-Desktop-Windows.exe", "PyIDE-Desktop-Linux")
+ATOM_NS = "{http://www.w3.org/2005/Atom}"
 
 
 class UpdateInfo:
@@ -64,6 +70,7 @@ def _pick_asset(assets):
 
 
 def fetch_releases(timeout=10):
+    """Fetch releases from the GitHub API (limited to 60 requests/hour)."""
     req = urllib.request.Request(
         RELEASES_API, headers={
             "Accept": "application/vnd.github+json",
@@ -73,14 +80,65 @@ def fetch_releases(timeout=10):
         return json.loads(resp.read().decode("utf-8"))
 
 
+def fetch_atom(timeout=10):
+    """Fetch the releases Atom feed (no API limit, no 403)."""
+    req = urllib.request.Request(
+        ATOM_URL, headers={"User-Agent": "PyIDE-Desktop/" + __version__})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
+def _html_to_text(text):
+    text = re.sub(r"(?i)<br\s*/?>", "\n", text)
+    text = re.sub(r"(?i)<li[^>]*>", "- ", text)
+    text = re.sub(r"(?i)</(p|li|ul|ol|div|h\d)>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    text = html.unescape(text)
+    lines = [ln.rstrip() for ln in text.splitlines()]
+    return "\n".join(ln for ln in lines if ln.strip()).strip()
+
+
+def parse_atom(xml_text):
+    """Turn the releases Atom feed into release dicts (like the API)."""
+    root = ET.fromstring(xml_text)
+    releases = []
+    for entry in root.findall(ATOM_NS + "entry"):
+        link = entry.find(ATOM_NS + "link")
+        href = link.get("href") if link is not None else ""
+        tag = href.rstrip("/").rsplit("/", 1)[-1] if href else ""
+        if not tag:
+            continue
+        content = entry.find(ATOM_NS + "content")
+        body = _html_to_text(content.text or "") if content is not None \
+            else ""
+        assets = []
+        if TAG_RE.match(tag):
+            base = DOWNLOAD_URL + tag + "/"
+            for name in ATOM_ASSETS:
+                assets.append({
+                    "name": name,
+                    "browser_download_url": base + name,
+                })
+        releases.append({
+            "tag_name": tag,
+            "body": body,
+            "html_url": href,
+            "assets": assets,
+        })
+    return releases
+
+
 def check(current_version=__version__):
     """Find the newest desktop release. Returns UpdateInfo."""
     info = UpdateInfo()
     try:
         releases = fetch_releases()
     except Exception as exc:
-        info.error = str(exc) or exc.__class__.__name__
-        return info
+        try:
+            releases = parse_atom(fetch_atom())
+        except Exception:
+            info.error = str(exc) or exc.__class__.__name__
+            return info
     best = None
     for rel in releases:
         if not isinstance(rel, dict):
