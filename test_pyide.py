@@ -205,9 +205,11 @@ def test_pyarchive():
     top = "Python-3.12.1"
     exe_name = "python.exe" if os.name == "nt" else "bin/python3"
     zip_path = os.path.join(work, "python-3.12.1-portable.zip")
+    exe_dir = os.path.dirname(exe_name)
+    pth_rel = os.path.join(exe_dir, "python312._pth")
     with zipfile.ZipFile(zip_path, "w") as zf:
         zf.writestr(top + "/" + exe_name, "dummy")
-        zf.writestr(top + "/python312._pth",
+        zf.writestr(top + "/" + pth_rel,
                     "python312.zip\n.\n\n#import site\n")
         zf.writestr(top + "/Lib/os.py", "# stdlib\n")
         zf.writestr("../evil.txt", "blocked")
@@ -249,9 +251,10 @@ def test_pyarchive():
     assert exe and os.path.isfile(exe)
     assert runner_mod.python_cmd() == [exe]
     home = pyarchive.home_path(loaded)
-    assert home == os.path.join(pyarchive.storage_dir(), top), home
+    assert os.path.normcase(os.path.realpath(home)) == os.path.normcase(
+        os.path.realpath(os.path.join(pyarchive.storage_dir(), top))), home
     assert runner_mod.python_env()["PYTHONHOME"] == home
-    pth = os.path.join(pyarchive.storage_dir(), top, "python312._pth")
+    pth = os.path.join(pyarchive.storage_dir(), top, pth_rel)
     with open(pth, encoding="utf-8") as f:
         assert "\nimport site\n" in f.read()
 
