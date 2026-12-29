@@ -2,9 +2,17 @@ package ru.pyide;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+import org.xml.sax.InputSource;
+
+import javax.xml.parsers.DocumentBuilderFactory;
 
 import java.io.BufferedReader;
+import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.StringReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
@@ -22,6 +30,12 @@ import java.util.regex.Pattern;
 public final class UpdateChecker {
     private static final String RELEASES_API =
             "https://api.github.com/repos/bogdangotj/PyIDE/releases?per_page=30";
+    private static final String ATOM_URL =
+            "https://github.com/bogdangotj/PyIDE/releases.atom";
+    private static final String DOWNLOAD_URL =
+            "https://github.com/bogdangotj/PyIDE/releases/download/";
+    private static final String ATOM_NS =
+            "http://www.w3.org/2005/Atom";
     private static final Pattern VERSION_TAG =
             Pattern.compile("^[vV]?\\d+(?:\\.\\d+)*$");
     private static final Pattern PYPIP_TAG =
@@ -146,6 +160,21 @@ public final class UpdateChecker {
 
     /** All PyIDE releases, newest first. On network error one Result with error. */
     public static List<Result> fetchAllReleases() {
+        List<Result> api = fetchAllReleasesApi();
+        if (!(api.size() == 1 && api.get(0).error != null)) {
+            return api;
+        }
+        try {
+            List<Result> atom = fetchAtomReleases();
+            if (!atom.isEmpty()) {
+                return atom;
+            }
+        } catch (Exception ignored) {
+        }
+        return api;
+    }
+
+    private static List<Result> fetchAllReleasesApi() {
         List<Result> out = new ArrayList<>();
         HttpURLConnection conn = null;
         try {
@@ -243,6 +272,26 @@ public final class UpdateChecker {
     }
 
     private static Result fetchRelease(boolean pypip, String wantVersion) {
+        Result out = fetchReleaseApi(pypip, wantVersion);
+        if (out.error == null) {
+            return out;
+        }
+        try {
+            for (Result r : fetchAtomReleases()) {
+                if (r.isPypip != pypip) {
+                    continue;
+                }
+                if (wantVersion != null && !wantVersion.equals(r.version)) {
+                    continue;
+                }
+                return r;
+            }
+        } catch (Exception ignored) {
+        }
+        return out;
+    }
+
+    private static Result fetchReleaseApi(boolean pypip, String wantVersion) {
         Result out = new Result();
         out.isPypip = pypip;
         HttpURLConnection conn = null;
@@ -297,6 +346,122 @@ public final class UpdateChecker {
         } catch (Exception e) {
             out.error = e.getMessage() != null ? e.getMessage() : e.toString();
             return out;
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    /** Releases from the Atom feed (no API limit, no 403). */
+    private static List<Result> fetchAtomReleases() throws Exception {
+        String body = httpGet(ATOM_URL, "application/atom+xml");
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        Document doc = factory.newDocumentBuilder()
+                .parse(new InputSource(new StringReader(body)));
+        NodeList entries = doc.getElementsByTagNameNS(ATOM_NS, "entry");
+        List<Result> out = new ArrayList<>();
+        for (int i = 0; i < entries.getLength(); i++) {
+            Element entry = (Element) entries.item(i);
+            String href = "";
+            NodeList links = entry.getElementsByTagNameNS(ATOM_NS, "link");
+            for (int j = 0; j < links.getLength(); j++) {
+                Element link = (Element) links.item(j);
+                String rel = link.getAttribute("rel");
+                String value = link.getAttribute("href");
+                if (value != null && !value.isEmpty()
+                        && (rel == null || rel.isEmpty() || "alternate".equals(rel))) {
+                    href = value;
+                    break;
+                }
+            }
+            String content = "";
+            NodeList contents = entry.getElementsByTagNameNS(ATOM_NS, "content");
+            if (contents.getLength() > 0) {
+                content = contents.item(0).getTextContent();
+            }
+            Result res = atomEntryToResult(href, content);
+            if (res != null) {
+                out.add(res);
+            }
+        }
+        return out;
+    }
+
+    private static Result atomEntryToResult(String href, String content) {
+        if (href == null) {
+            return null;
+        }
+        String tag = href.trim();
+        while (tag.endsWith("/")) {
+            tag = tag.substring(0, tag.length() - 1);
+        }
+        int slash = tag.lastIndexOf('/');
+        if (slash >= 0) {
+            tag = tag.substring(slash + 1);
+        }
+        if (tag.isEmpty()) {
+            return null;
+        }
+        Result out = new Result();
+        out.notes = htmlToText(content == null ? "" : content);
+        out.pageUrl = href;
+        if (VERSION_TAG.matcher(tag).matches()) {
+            out.version = tag.startsWith("v") || tag.startsWith("V")
+                    ? tag.substring(1) : tag;
+            String apk = DOWNLOAD_URL + tag + "/PyIDE-release.apk";
+            out.assets.put("PyIDE-release.apk", apk);
+            out.apkUrl = apk;
+            return out;
+        }
+        Matcher m = PYPIP_TAG.matcher(tag);
+        if (m.matches()) {
+            out.isPypip = true;
+            out.version = m.group(1);
+            String apk = DOWNLOAD_URL + tag + "/PyPIP-release.apk";
+            out.assets.put("PyPIP-release.apk", apk);
+            out.apkUrl = apk;
+            return out;
+        }
+        return null;
+    }
+
+    private static String htmlToText(String text) {
+        String s = text.replaceAll("(?i)<br\\s*/?>", "\n");
+        s = s.replaceAll("(?i)<li[^>]*>", "- ");
+        s = s.replaceAll("(?i)</(p|li|ul|ol|div|h\\d)>", "\n");
+        s = s.replaceAll("<[^>]+>", "");
+        s = s.replace("&nbsp;", " ")
+                .replace("&lt;", "<").replace("&gt;", ">")
+                .replace("&quot;", "\"").replace("&#39;", "'")
+                .replace("&amp;", "&");
+        StringBuilder sb = new StringBuilder();
+        for (String line : s.split("\\r?\\n")) {
+            if (line.trim().isEmpty()) {
+                continue;
+            }
+            if (sb.length() > 0) {
+                sb.append('\n');
+            }
+            sb.append(line.trim());
+        }
+        return sb.toString();
+    }
+
+    private static String httpGet(String urlStr, String accept) throws Exception {
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("Accept", accept);
+            conn.setRequestProperty("User-Agent", "PyIDE-Android");
+            int code = conn.getResponseCode();
+            if (code != 200) {
+                throw new IOException("HTTP " + code);
+            }
+            return readBody(conn);
         } finally {
             if (conn != null) {
                 conn.disconnect();
