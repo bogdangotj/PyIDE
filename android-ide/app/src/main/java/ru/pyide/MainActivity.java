@@ -4593,8 +4593,8 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         studio.setPadding(0, 0, 0, px(10));
         layout.addView(studio);
 
-        String versionName = "2.0.0";
-        long versionCode = 14;
+        String versionName = "2.1.0";
+        long versionCode = 15;
         try {
             PackageInfo pi = getPackageManager().getPackageInfo(getPackageName(), 0);
             versionName = pi.versionName;
@@ -4821,7 +4821,7 @@ public class MainActivity extends Activity implements PythonBridge.Listener, Pyt
         try {
             return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
         } catch (Exception e) {
-            return "2.0.0";
+            return "2.1.0";
         }
     }
 
